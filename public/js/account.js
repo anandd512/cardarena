@@ -12,7 +12,7 @@
     conflict: 'That email already has a CardArena account. Sign in with an email code for that address instead.',
     failed: "Sign-in didn't work this time. Please try again.",
   };
-  const GAME_LABELS = { judgement: 'Judgement', dehla: 'Dehla Pakad' };
+  const GAME_LABELS = { judgement: 'Judgement', dehla: 'Dehla Pakad', spades: 'Spades', hearts: 'Hearts', bridge: 'Bridge' };
   const RESEND_COOLDOWN_S = 30;
 
   let config = { enabled: false, email: false, google: false, microsoft: false };

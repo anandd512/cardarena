@@ -14,8 +14,9 @@ let amSpectator = false;
 let lastState = null;
 let selectedGame = 'judgement';
 let selectedAvatar = 'strategist';
-let selectedRounds = 7;
 let selectedTurnSeconds = 30;
+let passSelection = [];        // Hearts: the card ids picked to pass (up to 3)
+let passSent = false;
 let lastTrick = null;          // { round, cards: [{seat, card}], winner }
 let liftedCardId = null;       // touch: first tap lifts a card, second tap plays it
 let warnedDeadline = null;     // so the 5-second warning fires once per turn
@@ -39,8 +40,60 @@ const AVATARS = {
 };
 const DEFAULT_AVATAR = 'strategist';
 
-const GAME_NAMES = { judgement: 'Judgement', dehla: 'Dehla Pakad' };
-const GAME_ICONS = { judgement: '⚖️', dehla: '🔟' };
+const GAME_NAMES = { judgement: 'Judgement', dehla: 'Dehla Pakad', spades: 'Spades', hearts: 'Hearts', bridge: 'Bridge' };
+const GAME_ICONS = { judgement: '⚖️', dehla: '🔟', spades: '♠️', hearts: '♥️', bridge: '🌉' };
+const CENTER_MARKS = { judgement: '⚖', dehla: '10', spades: '♠', hearts: '♥', bridge: 'NT' };
+const SOLO_GAMES = new Set(['hearts']); // every player for themselves, no partners
+const isSolo = (gameType) => SOLO_GAMES.has(gameType);
+
+/** Match length choices per game: rounds, a target score, or a number of deals. */
+const MATCH_LENGTHS = {
+  judgement: { key: 'totalRounds', def: 7, options: [[3, 'Quick · 3'], [7, 'Standard · 7'], [11, 'Long · 11']] },
+  dehla: { key: 'totalRounds', def: 7, options: [[3, 'Quick · 3'], [7, 'Standard · 7'], [11, 'Long · 11']] },
+  spades: { key: 'targetScore', def: 300, options: [[200, 'Quick · 200'], [300, 'Standard · 300'], [500, 'Long · 500']] },
+  hearts: { key: 'targetScore', def: 100, options: [[50, 'Quick · 50'], [100, 'Standard · 100']] },
+  bridge: { key: 'totalRounds', def: 8, options: [[4, 'Quick · 4'], [8, 'Standard · 8'], [12, 'Long · 12']] },
+};
+
+/** "7 rounds", "to 300 points", "8 deals" from a room or game state. */
+function matchLengthText(gameType, info) {
+  if (gameType === 'spades' || gameType === 'hearts') return `to ${info.targetScore} points`;
+  if (gameType === 'bridge') return plural(info.totalRounds, 'deal');
+  return plural(info.totalRounds, 'round');
+}
+
+/** "Round", "Hand" or "Deal": what one deal of the cards is called in this game. */
+function roundWord(gameType) {
+  if (gameType === 'bridge') return 'Deal';
+  if (gameType === 'spades' || gameType === 'hearts') return 'Hand';
+  return 'Round';
+}
+
+// Bridge calls: '1S', '3N', 'P', 'X', 'XX'.
+const STRAINS = ['C', 'D', 'H', 'S', 'N'];
+const STRAIN_SUIT = { C: 'clubs', D: 'diamonds', H: 'hearts', S: 'spades', N: null };
+const PASS_WORDS = { left: 'left', right: 'right', across: 'across' };
+
+function strainHTML(strain) {
+  return strain === 'N' ? '<span class="strain-nt">NT</span>' : suitHTML(STRAIN_SUIT[strain]);
+}
+
+function callHTML(call) {
+  if (call === 'P') return '<span class="call-pass">Pass</span>';
+  if (call === 'X') return '<span class="call-x">Double</span>';
+  if (call === 'XX') return '<span class="call-x">Redouble</span>';
+  return `${call[0]}${strainHTML(call.slice(1))}`;
+}
+
+function contractHTML(c) {
+  if (!c) return '';
+  return `${c.level}${strainHTML(c.strain)}${c.doubled === 2 ? ' XX' : c.doubled === 1 ? ' X' : ''}`;
+}
+
+function contractPlain(c) {
+  const s = { C: '♣', D: '♦', H: '♥', S: '♠', N: 'NT' }[c.strain];
+  return `${c.level}${s}${c.doubled === 2 ? ' redoubled' : c.doubled === 1 ? ' doubled' : ''}`;
+}
 const SUIT_SYMBOLS = { spades: '♠', hearts: '♥', diamonds: '♦', clubs: '♣' };
 const SUIT_NAMES = { spades: 'Spades', hearts: 'Hearts', diamonds: 'Diamonds', clubs: 'Clubs' };
 const SUIT_SINGULAR = { spades: 'Spade', hearts: 'Heart', diamonds: 'Diamond', clubs: 'Club' };
@@ -92,6 +145,58 @@ const RULES = {
     winning: 'Capture 3 or 4 tens to win the round (2–2 is a draw). The team that wins the most rounds takes the match.',
     details: [
       'Out of time? A card is played for you.',
+    ],
+  },
+  spades: {
+    summary: 'Two teams of two. Spades are always trump. Each player bids the tricks they\'ll take, and the team must make its combined bid.',
+    goal: 'Be the first team to reach the target score (300 points in a standard game).',
+    steps: [
+      'Partners sit opposite each other. Everyone gets 13 cards.',
+      '<strong>Bid.</strong> Each player bids how many tricks they expect to take, from 1 to 13. Partners\' bids add up to the team\'s contract.',
+      '<strong>Nil.</strong> You can bid Nil instead: you promise to take no tricks at all. Your partner\'s bid stands on its own.',
+      '<strong>Play.</strong> The player left of the dealer leads. Follow suit if you can; if you can\'t, play anything. A spade beats every other suit.',
+      'You can\'t lead a spade until spades are <strong>broken</strong> (someone has trumped with one), unless you hold nothing else.',
+    ],
+    winning: 'Make your contract: 10 points per trick bid, plus 1 for each extra trick (a <em>bag</em>). Miss it and you lose 10 per trick bid. Nil is worth +100 if you take no tricks, −100 if you take any. Every 10 bags cost 100 points, so don\'t overshoot.',
+    details: [
+      'The game ends when a team reaches the target score. If both do, the higher score wins.',
+      'A team that falls to −200 loses straight away.',
+      'Tricks won by a Nil bidder count as bags for the team, not toward the partner\'s bid.',
+      'Out of time? A bid or a card is chosen for you.',
+    ],
+  },
+  hearts: {
+    summary: 'Every player for themselves. Avoid taking hearts and the Queen of Spades. The lowest score wins.',
+    goal: 'Have the lowest score when someone reaches the target (100 points in a standard game).',
+    steps: [
+      'Everyone gets 13 cards. There\'s no trump.',
+      '<strong>Pass.</strong> Before play, pass 3 cards: to the left, then right, then across. Every fourth hand there\'s no passing.',
+      '<strong>Play.</strong> Whoever has the 2 of Clubs leads it. Follow suit if you can; if you can\'t, play anything. The highest card of the led suit wins.',
+      'No hearts or Queen of Spades on the first trick, unless your hand leaves no choice.',
+      'You can\'t lead a heart until hearts are <strong>broken</strong> (someone has thrown one on another suit), unless you hold only hearts.',
+    ],
+    winning: 'Each heart you take is 1 point and the Queen of Spades is 13. Take all of them (<em>shoot the moon</em>) and everyone else gets 26 instead of you.',
+    details: [
+      'If the lowest score is tied when the game ends, play continues until there\'s a single winner.',
+      'Out of time? Cards are passed or played for you.',
+    ],
+  },
+  bridge: {
+    summary: 'Two partnerships. Bid for the right to name trump, then the declarer plays both their own hand and their partner\'s, laid face up as the dummy.',
+    goal: 'Score the most points over the match (8 deals in a standard game).',
+    steps: [
+      'Partners sit opposite each other. Everyone gets 13 cards. The dealer calls first.',
+      '<strong>Auction.</strong> Each call is a bid (a level 1–7 and a strain: ♣, ♦, ♥, ♠ or NT), Pass, Double or Redouble. Every bid must be higher than the last: a higher level, or the same level in a higher strain.',
+      'A bid of 3♥ promises 9 tricks (6 + 3) with hearts as trump. The auction ends after three passes in a row.',
+      '<strong>Declarer.</strong> Whoever first named the final strain for the winning side becomes the declarer. Their partner is the dummy.',
+      '<strong>Play.</strong> The player left of the declarer leads. Then the dummy\'s cards go face up, and the declarer plays them too. Follow suit if you can.',
+    ],
+    winning: 'Make the contract to score it: 20 per trick for ♣/♦, 30 for ♥/♠, 40 then 30 for NT, plus bonuses for game, slam and doubled contracts. Go down and the defenders score instead. Vulnerable sides win and lose more.',
+    details: [
+      'Vulnerability follows the four-deal Chicago cycle: nobody on the first deal, the dealer\'s side on the second and third, and both sides on the fourth.',
+      'A deal where all four players pass is thrown in with no score.',
+      'If you are the dummy, sit back: your partner plays your cards.',
+      'Out of time? Your call becomes Pass, and a card is played for you.',
     ],
   },
 };
@@ -502,14 +607,41 @@ function segmented(containerId, onChange) {
   });
 }
 
-function updateLengthHelp() {
-  const n = selectedRounds;
-  byId('lengthHelp').textContent = selectedGame === 'judgement'
-    ? `${n} rounds. First team to win ${Math.floor(n / 2) + 1} takes the match.`
-    : `${n} rounds. The team that wins the most rounds takes the match.`;
+const selectedLength = {}; // game → chosen rounds / target / deals
+
+function lengthValue(game = selectedGame) {
+  return selectedLength[game] ?? MATCH_LENGTHS[game].def;
 }
 
-segmented('lengthPicker', (v) => { selectedRounds = Number(v); updateLengthHelp(); });
+/** { totalRounds } or { targetScore }, whichever this game uses. */
+function lengthPayload() {
+  return { [MATCH_LENGTHS[selectedGame].key]: lengthValue() };
+}
+
+function updateLengthHelp() {
+  const n = lengthValue();
+  const help = {
+    judgement: `${n} rounds. First team to win ${Math.floor(n / 2) + 1} takes the match.`,
+    dehla: `${n} rounds. The team that wins the most rounds takes the match.`,
+    spades: `First team to ${n} points wins. Every 10 overtricks (bags) cost 100.`,
+    hearts: `The game ends when someone reaches ${n} points. Lowest score wins.`,
+    bridge: `${n} deals, scored like duplicate. The partnership with the most points wins.`,
+  };
+  byId('lengthHelp').textContent = help[selectedGame];
+}
+
+function renderLengthPicker() {
+  const box = byId('lengthPicker');
+  const current = lengthValue();
+  box.innerHTML = MATCH_LENGTHS[selectedGame].options.map(([value, label]) => {
+    const on = value === current;
+    return `<button type="button" role="radio" aria-checked="${on}" data-value="${value}"${on ? ' class="selected"' : ''}>${label}</button>`;
+  }).join('');
+  byId('lengthLabel').textContent = MATCH_LENGTHS[selectedGame].key === 'targetScore' ? 'Play to' : selectedGame === 'bridge' ? 'Deals' : 'Match length';
+  updateLengthHelp();
+}
+
+segmented('lengthPicker', (v) => { selectedLength[selectedGame] = Number(v); updateLengthHelp(); });
 segmented('timerPicker', (v) => { selectedTurnSeconds = Number(v); });
 
 for (const option of document.querySelectorAll('.game-option')) {
@@ -521,17 +653,17 @@ for (const option of document.querySelectorAll('.game-option')) {
       o.setAttribute('aria-checked', String(on));
     }
     byId('btnHowToPlay').textContent = `How to play ${GAME_NAMES[selectedGame]}`;
-    updateLengthHelp();
+    renderLengthPicker();
   });
 }
 byId('btnHowToPlay').addEventListener('click', () => openRules(selectedGame));
-updateLengthHelp();
+renderLengthPicker();
 
 byId('btnCreate').addEventListener('click', () => {
   const playerName = readName('playerName', 'nameError');
   if (!playerName) return;
   socket.emit('createRoom', {
-    playerName, gameType: selectedGame, totalRounds: selectedRounds, avatar: selectedAvatar, turnSeconds: selectedTurnSeconds,
+    playerName, gameType: selectedGame, ...lengthPayload(), avatar: selectedAvatar, turnSeconds: selectedTurnSeconds,
   }, (res) => {
     if (res.error) return showError('lobbyError', res.error);
     hideError('lobbyError');
@@ -543,7 +675,7 @@ byId('btnPractice').addEventListener('click', () => {
   const playerName = readName('playerName', 'nameError');
   if (!playerName) return;
   socket.emit('createRoom', {
-    playerName, gameType: selectedGame, totalRounds: selectedRounds, avatar: selectedAvatar, turnSeconds: selectedTurnSeconds, practice: true,
+    playerName, gameType: selectedGame, ...lengthPayload(), avatar: selectedAvatar, turnSeconds: selectedTurnSeconds, practice: true,
   }, (res) => {
     if (res.error) return showError('lobbyError', res.error);
     hideError('lobbyError');
@@ -552,7 +684,7 @@ byId('btnPractice').addEventListener('click', () => {
 });
 
 byId('btnSimulate').addEventListener('click', () => {
-  socket.emit('startSimulation', { gameType: selectedGame, totalRounds: selectedRounds }, (res) => {
+  socket.emit('startSimulation', { gameType: selectedGame, ...lengthPayload() }, (res) => {
     if (res.error) return showError('lobbyError', res.error);
     hideError('lobbyError');
     enterRoom(res.roomId, null, true);
@@ -628,7 +760,7 @@ async function showJoinScreen(code) {
 
   const host = room.hostName ? `${room.hostName}'s` : 'This';
   const game = GAME_NAMES[room.gameType] || 'Card game';
-  const details = `${game} · ${plural(room.totalRounds, 'round')} · ${room.turnSeconds}s turns`;
+  const details = `${game} · ${matchLengthText(room.gameType, room)} · ${room.turnSeconds}s turns`;
   byId('joinEyebrow').textContent = "You're invited";
   if (room.status === 'waiting' && room.openSeats > 0) {
     title.textContent = `Join ${host} table`;
@@ -761,7 +893,7 @@ function renderWaitingRoom(state) {
   const game = GAME_NAMES[state.gameType];
 
   byId('tlTitle').textContent = iAmHost ? 'Your table' : `${host ? host.name : 'The'}'s table`;
-  byId('tlMeta').textContent = `${game} · ${plural(state.totalRounds, 'round')} · ${state.turnSeconds}s turns`;
+  byId('tlMeta').textContent = `${game} · ${matchLengthText(state.gameType, state)} · ${state.turnSeconds}s turns`;
   byId('waitingCenterIcon').textContent = GAME_ICONS[state.gameType];
   byId('displayRoomCode').textContent = myRoomId;
   byId('inviteLink').value = inviteURL();
@@ -769,10 +901,11 @@ function renderWaitingRoom(state) {
   byId('btnShare').classList.toggle('hidden', !navigator.share);
   byId('inviteCard').classList.toggle('hidden', open === 0 && !iAmHost);
 
+  const solo = isSolo(state.gameType);
   for (const tile of document.querySelectorAll('.seat-tile')) {
     const seat = seatAtDir(tile.dataset.pos);
     const p = state.players[seat];
-    const sameTeam = seat % 2 === myTeam();
+    const sameTeam = solo ? seat === mySeat : seat % 2 === myTeam();
     tile.className = `seat-tile seat-pos-${tile.dataset.pos.toLowerCase()} ${sameTeam ? 'team-mine' : 'team-theirs'}${p ? '' : ' empty'}`;
     if (!p) {
       const canSit = !amSpectator && mySeat !== null;
@@ -789,7 +922,7 @@ function renderWaitingRoom(state) {
       seat === mySeat ? '<span class="tag tag-you">You</span>' : '',
       seat === state.hostSeat ? '<span class="tag tag-host">Host</span>' : '',
       p.isBot ? '<span class="tag tag-ai">AI</span>' : '',
-      seat === (mySeat + 2) % 4 && mySeat !== null ? '<span class="tag tag-partner">Partner</span>' : '',
+      !solo && seat === (mySeat + 2) % 4 && mySeat !== null ? '<span class="tag tag-partner">Partner</span>' : '',
     ].join('');
     tile.innerHTML = `
       ${avatarHTML(p.avatar, 'av-lg')}
@@ -799,7 +932,9 @@ function renderWaitingRoom(state) {
   }
 
   const partner = mySeat !== null ? state.players[(mySeat + 2) % 4] : null;
-  byId('teamNote').textContent = mySeat === null
+  byId('teamNote').textContent = solo
+    ? 'No partners in Hearts: every player for themselves.'
+    : mySeat === null
     ? 'Partners sit opposite each other.'
     : partner ? `${partner.name} is your partner (opposite you).` : 'Whoever sits opposite you is your partner.';
 
@@ -1014,7 +1149,7 @@ socket.on('tableInvite', (invite) => {
   pendingInvite = invite;
   byId('invitePopAvatar').innerHTML = avatarHTML(invite.fromAvatar, 'av-md');
   byId('invitePopTitle').textContent = `${invite.from} invited you to ${GAME_NAMES[invite.gameType] || 'a game'}`;
-  byId('invitePopMeta').textContent = `${plural(invite.totalRounds, 'round')} · ${plural(invite.openSeats, 'seat')} open`;
+  byId('invitePopMeta').textContent = `${matchLengthText(invite.gameType, invite)} · ${plural(invite.openSeats, 'seat')} open`;
   byId('invitePop').classList.remove('hidden');
   playSfx('yourTurn');
   vibrate([30, 50, 30]);
@@ -1050,7 +1185,7 @@ socket.on('gameState', (state) => {
   renderTable(state);
 });
 
-socket.on('gameOver', ({ winningTeam, scores }) => renderGameOver(winningTeam, scores));
+socket.on('gameOver', ({ winningTeam, winningSeats, scores }) => renderGameOver(winningTeam, scores, winningSeats));
 
 socket.on('rematchStarted', ({ by, swapped }) => {
   closeModal('gameOverModal');
@@ -1058,9 +1193,38 @@ socket.on('rematchStarted', ({ by, swapped }) => {
   showToast(`${by} started a rematch${swapped ? ' with partners swapped' : ''}. Good luck!`, 3200);
 });
 
+// ─── Whose move is it? ──────────────────────────────────────────────────────
+// In Bridge the declarer also plays the dummy's cards, so the seat whose cards are
+// played (currentSeat) and the player who acts (actorSeat) can differ. In Hearts
+// everyone passes at once.
+function actorOf(state) {
+  return state.actorSeat !== undefined && state.actorSeat !== null ? state.actorSeat : state.currentSeat;
+}
+
+function isPending(state, seat) {
+  if (seat === null || seat === undefined) return false;
+  if (state.phase === 'passing') return !(state.passedSeats || []).includes(seat);
+  return actorOf(state) === seat && ['bidding', 'playing', 'trump_selection'].includes(state.phase);
+}
+
+const isMyAction = (state) => mySeat !== null && isPending(state, mySeat);
+
+function seatName(state, seat) {
+  if (seat === mySeat) return 'You';
+  const p = state.players[seat];
+  return p ? p.name : SEAT_LABELS[seat];
+}
+
+function bidText(state, bid) {
+  return state.gameType === 'spades' && bid === 0 ? 'Nil' : String(bid);
+}
+
 function handleTransitions(prev, next) {
-  if (!prev || prev.phase === 'waiting' || prev.phase === 'game_over' || prev.roundNumber !== next.roundNumber) {
-    if (next.phase === 'bidding' || next.phase === 'playing') {
+  const newRound = !prev || prev.phase === 'waiting' || prev.phase === 'game_over' || prev.roundNumber !== next.roundNumber;
+  if (newRound) {
+    passSelection = [];
+    passSent = false;
+    if (['bidding', 'playing', 'passing'].includes(next.phase)) {
       playSfx('start');
       triggerDealAnimation();
       lastTrick = null;
@@ -1087,12 +1251,12 @@ function handleTransitions(prev, next) {
     }
   }
 
-  // Bid announcements
-  if (next.bids && prev.bids) {
+  // Bid announcements (Judgement, Spades)
+  if (next.bids && prev.bids && !newRound) {
     for (let seat = 0; seat < 4; seat++) {
       if ((prev.bids[seat] === null || prev.bids[seat] === undefined) && next.bids[seat] !== null && next.bids[seat] !== undefined) {
         const who = seat === mySeat ? 'You bid' : `${escapeHTML(next.players[seat].name)} bids`;
-        showBanner(`${who} <strong>${next.bids[seat]}</strong>`, 1400);
+        showBanner(`${who} <strong>${bidText(next, next.bids[seat])}</strong>`, 1400);
       }
     }
   }
@@ -1111,25 +1275,53 @@ function handleTransitions(prev, next) {
   if (next.gameType === 'dehla' && !prev.trumpSuit && next.trumpSuit) {
     showBanner(`Trump is now ${suitHTML(next.trumpSuit, true)}`, 2600);
   }
+  if (next.gameType === 'spades' && !newRound && !prev.spadesBroken && next.spadesBroken) {
+    showBanner(`${suitHTML('spades', true)} are broken`, 1600);
+  }
+  if (next.gameType === 'hearts' && !newRound) {
+    if (!prev.heartsBroken && next.heartsBroken) showBanner(`${suitHTML('hearts', true)} are broken`, 1600);
+    if (prev.phase === 'passing' && next.phase === 'playing' && (next.receivedCards || []).length) {
+      const from = (mySeat + 4 - ({ left: 1, right: 3, across: 2 }[prev.passDirection] || 0)) % 4;
+      showBanner(`${escapeHTML(seatName(next, from))} passed you<br>${next.receivedCards.map((id) => cardShortHTML(id)).join(' ')}`, 2600);
+    }
+  }
+  if (next.gameType === 'bridge') {
+    const pa = prev.auction || [];
+    const na = next.auction || [];
+    if (!newRound && na.length > pa.length) {
+      const { seat, call } = na[na.length - 1];
+      showBanner(`${escapeHTML(seatName(next, seat))}: <strong>${callHTML(call)}</strong>`, 1300);
+    }
+    if (prev.phase === 'bidding' && next.phase === 'bidding_pause' && next.contract) {
+      const c = next.contract;
+      showBanner(`Contract: <strong>${contractHTML(c)}</strong> by ${escapeHTML(seatName(next, c.declarer))}<br><small>${escapeHTML(teamName(next, c.declarer % 2))} need ${c.level + 6} tricks</small>`, 2600);
+    }
+    if (prev.dummySeat === null && next.dummySeat !== null && next.dummySeat !== undefined) {
+      const declarer = next.declarerSeat;
+      if (declarer === mySeat) showToast('The dummy is face up. You play its cards too: tap them when it\'s the dummy\'s turn.', 4200);
+      else if (next.dummySeat === mySeat) showToast('You\'re the dummy this deal. Your partner plays your cards.', 4200);
+    }
+  }
 
   if (prev.phase !== 'round_end' && next.phase === 'round_end') playSfx('roundOver');
 
   // Your turn: chime + vibration
-  const myTurnNow = next.currentSeat === mySeat && ['bidding', 'playing', 'trump_selection'].includes(next.phase);
-  const myTurnBefore = prev.currentSeat === mySeat && prev.phase === next.phase;
+  const myTurnNow = isMyAction(next);
+  const myTurnBefore = isMyAction(prev) && prev.phase === next.phase && prev.currentSeat === next.currentSeat;
   if (mySeat !== null && myTurnNow && !myTurnBefore) {
     playSfx('yourTurn');
     vibrate(35);
   }
-  if (next.currentSeat !== mySeat) liftedCardId = null;
+  if (!myTurnNow) liftedCardId = null;
 }
 
-// ─── Table rendering ────────────────────────────────────────────────────────
+/// ─── Table rendering ────────────────────────────────────────────────────────
 function renderTable(state) {
   renderScores(state);
   renderRoundPanel(state);
   renderPlayers(state);
   renderOpponentHands(state);
+  renderDummy(state);
   renderTrickArea(state);
   renderMyHand(state);
   renderTurnLine(state);
@@ -1145,17 +1337,60 @@ function teamScores(state) {
   return state.roundWins || state.teamScore || [0, 0];
 }
 
+/** Seats ordered by score, lowest (best) first: Hearts. */
+function soloStandings(state) {
+  const scores = state.scores || [0, 0, 0, 0];
+  return [0, 1, 2, 3].sort((a, b) => scores[a] - scores[b] || a - b);
+}
+
+function shortName(state, seat, max = 8) {
+  const name = seatName(state, seat);
+  return name.length > max ? `${name.slice(0, max - 1)}…` : name;
+}
+
 function renderScores(state) {
+  const solo = isSolo(state.gameType);
+  document.querySelector('.hud-scores').classList.toggle('solo', solo);
+  byId('soloScores').classList.toggle('hidden', !solo);
+  const teamIds = [['teamLabelNS', 'scoreNS', 'm-teamLabelNS', 'm-scoreNS'], ['teamLabelEW', 'scoreEW', 'm-teamLabelEW', 'm-scoreEW']];
+
+  if (solo) {
+    const scores = state.scores || [0, 0, 0, 0];
+    const order = soloStandings(state);
+    const low = scores[order[0]];
+    byId('soloScores').innerHTML = order.map((s) => `
+      <li class="${s === mySeat ? 'mine' : ''}">${avatarHTML(state.players[s] ? state.players[s].avatar : DEFAULT_AVATAR, 'av-xs')}
+        <span class="ss-name">${escapeHTML(seatName(state, s))}${scores[s] === low ? ' <span class="ss-lead" title="Lowest score">★</span>' : ''}</span>
+        <span class="ss-score">${scores[s]}</span></li>`).join('');
+    // Phone header: you on the left, the leader (or the next best) on the right.
+    const me = mySeat === null ? order[0] : mySeat;
+    const other = order[0] === me ? order[1] : order[0];
+    $('teamLabelNS').textContent = seatName(state, me);
+    $('scoreNS').textContent = scores[me];
+    $('teamLabelEW').textContent = `${order[0] === me ? 'Next' : 'Low'}: ${shortName(state, other)}`;
+    $('scoreEW').textContent = scores[other];
+    for (const [i, ids] of teamIds.entries()) {
+      for (const id of ids) byId(id).closest('.score-team, .m-team-info').classList.toggle('team-mine', i === 0);
+    }
+    byId('scoreGoal').textContent = `Points · lowest score wins when someone reaches ${state.targetScore}`;
+    return;
+  }
+
   const scores = teamScores(state);
   $('teamLabelNS').textContent = teamName(state, 0);
   $('teamLabelEW').textContent = teamName(state, 1);
   $('scoreNS').textContent = scores[0];
   $('scoreEW').textContent = scores[1];
-  for (const id of ['teamLabelNS', 'scoreNS', 'm-teamLabelNS', 'm-scoreNS']) byId(id).closest('.score-team, .m-team-info').classList.toggle('team-mine', myTeam() === 0);
-  for (const id of ['teamLabelEW', 'scoreEW', 'm-teamLabelEW', 'm-scoreEW']) byId(id).closest('.score-team, .m-team-info').classList.toggle('team-mine', myTeam() === 1);
-  byId('scoreGoal').textContent = state.gameType === 'judgement'
-    ? `Rounds won · first to ${state.maxRoundWinsToClinch || Math.floor(state.totalRounds / 2) + 1} takes the match`
-    : `Rounds won · most after ${plural(state.totalRounds, 'round')} takes the match`;
+  for (const [team, ids] of teamIds.entries()) {
+    for (const id of ids) byId(id).closest('.score-team, .m-team-info').classList.toggle('team-mine', myTeam() === team);
+  }
+  const goals = {
+    judgement: `Rounds won · first to ${state.maxRoundWinsToClinch || Math.floor(state.totalRounds / 2) + 1} takes the match`,
+    dehla: `Rounds won · most after ${plural(state.totalRounds, 'round')} takes the match`,
+    spades: `Points · first to ${state.targetScore} wins`,
+    bridge: `Points · most after ${plural(state.totalRounds, 'deal')} wins`,
+  };
+  byId('scoreGoal').textContent = goals[state.gameType] || '';
 }
 
 function teamTricks(state, team) {
@@ -1171,9 +1406,39 @@ function progressRow(label, tag, value, target, unit, mine) {
     </div>`;
 }
 
+function textRow(label, valueHTML, mine) {
+  return `<div class="pr-row${mine ? ' mine' : ''}"><div class="pr-top"><span class="pr-name">${escapeHTML(label)}</span><span class="pr-value">${valueHTML}</span></div></div>`;
+}
+
+function vulnerabilityText(state) {
+  const v = state.vulnerable || [false, false];
+  if (v[0] && v[1]) return 'Both sides vulnerable';
+  if (!v[0] && !v[1]) return 'Nobody vulnerable';
+  return `${teamName(state, v[0] ? 0 : 1)} vulnerable`;
+}
+
+/** Bridge auction as a grid, one column per seat in play order starting West. */
+function auctionTableHTML(state, { maxRows = 8 } = {}) {
+  const order = [1, 2, 3, 0];
+  const cells = [];
+  for (let i = 0; i < order.indexOf(state.dealerSeat); i++) cells.push('<td></td>');
+  for (const { call } of state.auction || []) cells.push(`<td>${callHTML(call)}</td>`);
+  if (state.phase === 'bidding') cells.push('<td class="auc-next">?</td>');
+  const rows = [];
+  for (let i = 0; i < cells.length; i += 4) rows.push(`<tr>${cells.slice(i, i + 4).join('')}</tr>`);
+  const head = order.map((s) => {
+    const cls = [s === state.dealerSeat ? 'auc-dealer' : '', !isSolo(state.gameType) && s % 2 === myTeam() ? 'auc-us' : ''].filter(Boolean).join(' ');
+    return `<th class="${cls}" title="${escapeHTML(seatName(state, s))}${s === state.dealerSeat ? ' (dealer)' : ''}">${escapeHTML(shortName(state, s, 7))}</th>`;
+  }).join('');
+  return `<table class="auction"><thead><tr>${head}</tr></thead><tbody>${rows.slice(-maxRows).join('')}</tbody></table>`;
+}
+
 function renderRoundPanel(state) {
-  const round = `Round ${state.roundNumber} of ${state.totalRounds}`;
-  $('roundLabel').textContent = isMobile ? `R${state.roundNumber}/${state.totalRounds}` : round;
+  const word = roundWord(state.gameType);
+  const counted = ['judgement', 'dehla', 'bridge'].includes(state.gameType);
+  $('roundLabel').textContent = isMobile
+    ? `${word[0]}${state.roundNumber}${counted ? `/${state.totalRounds}` : ''}`
+    : `${word} ${state.roundNumber}${counted ? ` of ${state.totalRounds}` : ''}`;
   const trump = $('trumpLabel');
   let note = '';
   let progressHTML = '';
@@ -1194,13 +1459,11 @@ function renderRoundPanel(state) {
     } else {
       const bids = state.bids || [];
       const sums = [0, 1].map((t) => [t, t + 2].map((s) => bids[s]).filter((b) => b !== null && b !== undefined));
-      progressHTML = [0, 1].map((t) => `
-        <div class="pr-row${t === myTeam() ? ' mine' : ''}"><div class="pr-top"><span class="pr-name">${escapeHTML(teamName(state, t))}</span>
-        <span class="pr-value">${sums[t].length ? `bid ${sums[t].join(' + ')}` : 'no bids yet'}</span></div></div>`).join('');
+      progressHTML = [0, 1].map((t) => textRow(teamName(state, t), sums[t].length ? `bid ${sums[t].join(' + ')}` : 'no bids yet', t === myTeam())).join('');
       compact = 'Bidding: the higher team total picks trump';
       note = 'Each player bids 6–13. The team with the higher total picks trump.';
     }
-  } else {
+  } else if (state.gameType === 'dehla') {
     if (state.trumpSuit) trump.innerHTML = `${suitHTML(state.trumpSuit, true)} trump`;
     else if (state.potentialTrumpSuit) trump.innerHTML = `${suitHTML(state.potentialTrumpSuit)} may become trump`;
     else trump.textContent = 'No trump yet';
@@ -1208,6 +1471,62 @@ function renderRoundPanel(state) {
     progressHTML = [0, 1].map((t) => progressRow(teamName(state, t), '', tens[t], 3, 'tens', t === myTeam())).join('');
     compact = `${escapeHTML(teamName(state, 0))} <strong>${plural(tens[0], 'ten')}</strong> · ${escapeHTML(teamName(state, 1))} <strong>${plural(tens[1], 'ten')}</strong>`;
     note = 'Capture 3 of the four 10s to win the round. 2–2 is a draw.';
+  } else if (state.gameType === 'spades') {
+    trump.innerHTML = `${suitHTML('spades', true)} trump${state.spadesBroken ? ' · broken' : ''}`;
+    const bids = state.bids || [];
+    const bags = state.teamBags || [0, 0];
+    if (state.phase === 'bidding') {
+      progressHTML = [0, 1].map((t) => {
+        const made = [t, t + 2].filter((s) => bids[s] !== null && bids[s] !== undefined).map((s) => `${shortName(state, s)} ${bidText(state, bids[s])}`);
+        return textRow(teamName(state, t), made.length ? escapeHTML(made.join(' · ')) : 'no bids yet', t === myTeam());
+      }).join('');
+      compact = 'Bidding: the tricks you\'ll take, or Nil';
+      note = 'Bid the tricks you expect to take, or Nil to take none (+100 / −100). ';
+    } else {
+      const rows = [];
+      const bits = [];
+      for (const t of [0, 1]) {
+        const contractSeats = [t, t + 2].filter((s) => bids[s] !== 0);
+        const took = contractSeats.reduce((a, s) => a + (state.tricks[s] || 0), 0);
+        const target = (state.teamBids || [])[t] ?? contractSeats.reduce((a, s) => a + (bids[s] || 0), 0);
+        const nils = [t, t + 2].filter((s) => bids[s] === 0)
+          .map((s) => `${escapeHTML(shortName(state, s))} Nil ${(state.tricks[s] || 0) === 0 ? '✓' : '✗'}`).join(' ');
+        rows.push(progressRow(teamName(state, t), nils, took, target, 'tricks', t === myTeam()));
+        bits.push(`${escapeHTML(teamName(state, t))} <strong>${took}/${target}</strong>`);
+      }
+      progressHTML = rows.join('');
+      compact = bits.join(' · ');
+    }
+    note += `Bags: ${bags[0]} for ${teamName(state, 0)}, ${bags[1]} for ${teamName(state, 1)}. 10 bags cost 100.`;
+  } else if (state.gameType === 'hearts') {
+    const dir = state.passDirection;
+    if (state.phase === 'passing') trump.textContent = `Passing ${PASS_WORDS[dir] || ''}`;
+    else trump.innerHTML = `${suitHTML('hearts')} ${state.heartsBroken ? 'broken' : 'not broken'}`;
+    const hp = state.handPoints || [0, 0, 0, 0];
+    progressHTML = [0, 1, 2, 3].map((s) => textRow(seatName(state, s), `${plural(hp[s], 'point')} this hand`, s === mySeat)).join('');
+    compact = [0, 1, 2, 3].map((s) => `${escapeHTML(shortName(state, s, 6))} <strong>${hp[s]}</strong>`).join(' · ');
+    if (state.phase === 'passing') note = `Pass 3 cards ${PASS_WORDS[dir] || ''}. Hearts are 1 point each and the Q♠ is 13.`;
+    else if (dir === 'hold') note = 'No passing this hand. Hearts are 1 point each, the Q♠ is 13.';
+    else note = 'Hearts are 1 point each, the Q♠ is 13. Take all 26 to shoot the moon.';
+  } else if (state.gameType === 'bridge') {
+    const c = state.contract;
+    if (c) trump.innerHTML = `${contractHTML(c)} by ${escapeHTML(seatName(state, c.declarer))}`;
+    else trump.textContent = state.phase === 'bidding' ? 'Auction' : 'No contract';
+    if (!c || state.phase === 'bidding') {
+      progressHTML = auctionTableHTML(state);
+      const calls = (state.auction || []).slice(-4).map(({ seat, call }) => `${escapeHTML(shortName(state, seat, 6))} ${callHTML(call)}`);
+      compact = calls.length ? calls.join(' · ') : (state.dealerSeat === mySeat ? 'You deal and call first' : `${escapeHTML(seatName(state, state.dealerSeat))} deals and calls first`);
+      note = `${vulnerabilityText(state)}. Dealer: ${seatName(state, state.dealerSeat)}.`;
+    } else {
+      const decl = c.declarer % 2;
+      const need = c.level + 6;
+      const dv = teamTricks(state, decl);
+      const ov = teamTricks(state, 1 - decl);
+      progressHTML = progressRow(teamName(state, decl), 'Declaring', dv, need, 'tricks', decl === myTeam())
+        + progressRow(teamName(state, 1 - decl), 'Defending', ov, 14 - need, 'to defeat', decl !== myTeam());
+      compact = `${contractHTML(c)} · ${escapeHTML(teamName(state, decl))} <strong>${dv}/${need}</strong> · ${escapeHTML(teamName(state, 1 - decl))} <strong>${ov}/${14 - need}</strong>`;
+      note = `${vulnerabilityText(state)}.`;
+    }
   }
 
   if (isMobile) byId('m-roundProgress').innerHTML = compact;
@@ -1216,19 +1535,42 @@ function renderRoundPanel(state) {
 }
 
 function renderPlayers(state) {
+  const solo = isSolo(state.gameType);
   for (let s = 0; s < 4; s++) {
     const dir = visualDir(s);
     const zone = $(`zone${dir}`);
     const p = state.players[s];
     if (!zone) continue;
     const bid = state.bids ? state.bids[s] : null;
+    const hasBid = bid !== null && bid !== undefined;
     const tricks = state.tricks ? state.tricks[s] || 0 : 0;
-    const stat = [
-      state.gameType === 'judgement' && bid !== null && bid !== undefined ? `Bid ${bid}` : '',
-      ['bidding'].includes(state.phase) ? '' : plural(tricks, 'trick'),
-    ].filter(Boolean).join(' · ');
+    const showTricks = !['bidding', 'passing'].includes(state.phase);
+    let stat = '';
+    const roleTags = [];
+    if (state.gameType === 'judgement' || state.gameType === 'spades') {
+      stat = [hasBid ? `Bid ${bidText(state, bid)}` : '', showTricks ? plural(tricks, 'trick') : ''].filter(Boolean).join(' · ');
+    } else if (state.gameType === 'hearts') {
+      const hp = (state.handPoints || [])[s] || 0;
+      const total = (state.scores || [])[s] || 0;
+      stat = state.phase === 'passing'
+        ? ((state.passedSeats || []).includes(s) ? 'Passed ✓' : 'Choosing…')
+        : `${total} pts${hp && ['playing', 'trick_pause'].includes(state.phase) ? ` · +${hp} now` : ''}`;
+    } else if (state.gameType === 'bridge') {
+      if (state.phase === 'bidding' || !state.contract) {
+        const calls = (state.auction || []).filter((a) => a.seat === s);
+        stat = calls.length ? callHTML(calls[calls.length - 1].call) : '';
+        if (s === state.dealerSeat) roleTags.push('Dealer');
+      } else {
+        if (s === state.contract.declarer) roleTags.push('Declarer');
+        if (s === state.contract.dummy) roleTags.push('Dummy');
+        stat = plural(tricks, 'trick');
+      }
+    } else {
+      stat = showTricks ? plural(tricks, 'trick') : '';
+    }
     const tags = [
-      s === mySeat ? '' : (mySeat !== null && s === (mySeat + 2) % 4 ? '<span class="tag tag-partner">Partner</span>' : ''),
+      s === mySeat || solo ? '' : (mySeat !== null && s === (mySeat + 2) % 4 ? '<span class="tag tag-partner">Partner</span>' : ''),
+      ...roleTags.map((t) => `<span class="tag tag-role">${t}</span>`),
       p && p.isBot ? '<span class="tag tag-ai">AI</span>' : '',
     ].join('');
     const name = s === mySeat ? 'You' : (p ? p.name : 'Open seat');
@@ -1244,22 +1586,91 @@ function renderPlayers(state) {
         </div>
         <div class="turn-clock" id="${isMobile ? 'm-' : ''}clock${dir}" aria-hidden="true"><div class="clock-ring"></div></div>`;
     }
-    zone.classList.toggle('team-mine', s % 2 === myTeam());
-    zone.classList.toggle('team-theirs', s % 2 !== myTeam());
-    zone.classList.toggle('active-seat', state.currentSeat === s && ['playing', 'bidding', 'trump_selection'].includes(state.phase));
+    const mine = solo ? s === mySeat : s % 2 === myTeam();
+    zone.classList.toggle('team-mine', mine);
+    zone.classList.toggle('team-theirs', !mine);
+    const active = state.phase === 'passing'
+      ? isPending(state, s)
+      : state.currentSeat === s && ['playing', 'bidding', 'trump_selection'].includes(state.phase);
+    zone.classList.toggle('active-seat', active);
   }
+}
+
+/** The Bridge dummy's seat when its cards are shown face up on the felt, else null. */
+function dummyVisible(state) {
+  if (state.gameType !== 'bridge') return null;
+  const d = state.dummySeat;
+  if (d === null || d === undefined || d === mySeat) return null;
+  if (visualDir(d) === 'South') return null; // a spectator already sees that hand at the bottom
+  if (!['playing', 'trick_pause'].includes(state.phase)) return null;
+  return d;
 }
 
 function renderOpponentHands(state) {
   if (isMobile) return;
+  const dummy = dummyVisible(state);
   for (const dir of ['West', 'North', 'East']) {
     const seat = seatAtDir(dir);
     const el = byId(`hand${dir}`);
-    const count = state.handCounts[seat] || 0;
+    const count = seat === dummy ? 0 : state.handCounts[seat] || 0;
     if (el.childElementCount === count) continue;
     el.innerHTML = '<div class="card-back"></div>'.repeat(count);
   }
 }
+
+/** Bridge: the dummy's cards, face up by suit. The declarer taps them to play. */
+function renderDummy(state) {
+  const el = $('dummyHand');
+  if (!el) return;
+  const d = dummyVisible(state);
+  // Desktop: a dummy at North gets its own row between that player and the felt.
+  document.querySelector('.table-scene').classList.toggle('dummy-north-on', d !== null && visualDir(d) === 'North');
+  if (d === null) {
+    el.classList.add('hidden');
+    el.dataset.sig = '';
+    return;
+  }
+  const cards = (state.hands[d] || []).filter((c) => !c.hidden);
+  const canPlay = mySeat !== null && state.phase === 'playing' && state.currentSeat === d && actorOf(state) === mySeat;
+  const legal = new Set(canPlay ? state.legalCards || [] : []);
+  const sig = `${d}|${cards.map((c) => c.rank + c.suit).join(',')}|${canPlay}|${[...legal].join(',')}|${liftedCardId}`;
+  if (el.dataset.sig === sig) return;
+  el.dataset.sig = sig;
+  const sorted = sortHand(cards, state.trumpSuit);
+  const allSuits = ['spades', 'hearts', 'diamonds', 'clubs'];
+  const suitOrder = state.trumpSuit ? [state.trumpSuit, ...allSuits.filter((s) => s !== state.trumpSuit)] : allSuits;
+  const rows = suitOrder.map((suit) => {
+    const chips = sorted.filter((c) => c.suit === suit).map((c) => {
+      const id = `${c.rank}_${c.suit}`;
+      const playable = legal.has(id);
+      return `<button type="button" class="dh-card${playable ? ' playable' : ''}${liftedCardId === id ? ' lifted' : ''}" data-dummy-card="${id}"${playable ? '' : ' aria-disabled="true"'} aria-label="${escapeHTML(cardName(c))} from the dummy">${c.rank}</button>`;
+    }).join('');
+    return `<div class="dh-row"><span class="dh-suit">${suitHTML(suit)}</span>${chips || '<span class="dh-void">—</span>'}</div>`;
+  }).join('');
+  el.className = `dummy-hand dummy-${visualDir(d).toLowerCase()}${canPlay ? ' my-turn' : ''}`;
+  el.innerHTML = `<div class="dh-label">Dummy · ${escapeHTML(seatName(state, d))}${canPlay ? ' · <strong>your play</strong>' : ''}</div>${rows}`;
+}
+
+document.addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-dummy-card]');
+  if (!chip || !lastState) return;
+  const state = lastState;
+  const id = chip.dataset.dummyCard;
+  if (!chip.classList.contains('playable')) {
+    const dummyTurn = state.phase === 'playing' && state.currentSeat === state.dummySeat;
+    if (actorOf(state) !== mySeat) showToast('Wait for your turn.');
+    else showToast(dummyTurn ? illegalReason(state, id) : 'This time, play from your own hand.');
+    return;
+  }
+  if (isTouch && liftedCardId !== id) {
+    liftedCardId = id;
+    renderDummy(state);
+    return;
+  }
+  liftedCardId = null;
+  playSfx('cardSelf');
+  socket.emit('playCard', { cardId: id }, (res) => res && res.error && showToast(res.error));
+});
 
 function renderTrickArea(state) {
   const trickEl = $('trickArea');
@@ -1283,7 +1694,12 @@ function renderTrickArea(state) {
     }
   }
   const center = trickEl.querySelector('.center-suit');
-  if (center) center.textContent = state.trumpSuit ? SUIT_SYMBOLS[state.trumpSuit] : GAME_ICONS[state.gameType] === '⚖️' ? '⚖' : '10';
+  if (center) {
+    let mark = CENTER_MARKS[state.gameType] || '';
+    if (state.trumpSuit) mark = SUIT_SYMBOLS[state.trumpSuit];
+    else if (state.gameType === 'bridge' && !state.contract) mark = '';
+    center.textContent = mark;
+  }
   applyTrickFlyAnimation(state);
 }
 
@@ -1330,20 +1746,28 @@ function ledSuit(state) {
   return state.currentTrick && state.currentTrick.length ? state.currentTrick[0].card.suit : null;
 }
 
+/** Hearts passing: may I pick cards right now? */
+function choosingPass(state) {
+  return state.gameType === 'hearts' && state.phase === 'passing' && isMyAction(state) && !passSent;
+}
+
 function renderMyHand(state) {
   const handEl = $('handSouth');
   const seatToShow = mySeat === null ? 0 : mySeat;
   const hand = sortHand((state.hands[seatToShow] || []).filter((c) => !c.hidden), state.trumpSuit);
   const legal = new Set(state.legalCards || []);
-  const isMyTurn = mySeat !== null && state.currentSeat === mySeat && state.phase === 'playing';
+  const isMyTurn = mySeat !== null && state.phase === 'playing' && state.currentSeat === mySeat && actorOf(state) === mySeat;
+  const passing = choosingPass(state);
+  const received = new Set(state.phase === 'passing' ? [] : state.receivedCards || []);
+  const picked = new Set(passing ? passSelection : (state.phase === 'passing' ? state.myPass || [] : []));
   const twoRows = isMobile && hand.length > 8;
 
-  const sig = `${hand.map((c) => c.rank + c.suit).join(',')}|${isMyTurn ? [...legal].sort().join(',') : state.phase}|${liftedCardId}|${twoRows}|${amSpectator}`;
+  const sig = `${hand.map((c) => c.rank + c.suit).join(',')}|${isMyTurn ? [...legal].sort().join(',') : state.phase}|${liftedCardId}|${twoRows}|${amSpectator}|${passing}|${[...picked].join(',')}|${[...received].join(',')}`;
   if (handEl.dataset.sig === sig) return;
   handEl.dataset.sig = sig;
   handEl.innerHTML = '';
   handEl.classList.toggle('two-rows', twoRows);
-  handEl.classList.toggle('my-turn', isMyTurn);
+  handEl.classList.toggle('my-turn', isMyTurn || passing);
 
   const rows = twoRows ? [hand.slice(0, Math.ceil(hand.length / 2)), hand.slice(Math.ceil(hand.length / 2))] : [hand];
   for (const rowCards of rows) {
@@ -1352,13 +1776,21 @@ function renderMyHand(state) {
     let prevSuit = null;
     for (const card of rowCards) {
       const id = `${card.rank}_${card.suit}`;
-      const playable = isMyTurn && legal.has(id);
+      const playable = passing || (isMyTurn && legal.has(id));
       const dimmed = isMyTurn && !playable;
       const c = buildCardElement(card, { playable, dimmed });
       c.dataset.id = id;
       if (prevSuit && prevSuit !== card.suit) c.classList.add('suit-break');
       if (playable) c.classList.add('playable');
       if (liftedCardId === id) c.classList.add('lifted');
+      if (picked.has(id)) {
+        c.classList.add('pass-picked');
+        c.setAttribute('aria-pressed', 'true');
+      }
+      if (received.has(id)) {
+        c.classList.add('received');
+        c.title = 'Passed to you';
+      }
       prevSuit = card.suit;
       c.addEventListener('click', () => onCardTap(card, playable, state));
       c.addEventListener('keydown', (e) => {
@@ -1373,15 +1805,38 @@ function renderMyHand(state) {
   }
 }
 
+/** Why the card `id` can't be played right now, in words. */
+function illegalReason(state, id) {
+  const suit = id.split('_')[1];
+  const led = ledSuit(state);
+  if (led && suit !== led) return `You have a ${SUIT_SINGULAR[led]}, so you must follow suit.`;
+  if (state.gameType === 'hearts' && (state.trickHistory || []).length === 0) {
+    if (!led) return 'The 2 of Clubs leads the first trick.';
+    return 'No hearts or Queen of Spades on the first trick.';
+  }
+  if (state.gameType === 'hearts' && !led && suit === 'hearts') return 'Hearts aren\'t broken yet. Lead another suit.';
+  if (state.gameType === 'spades' && !led && suit === 'spades') return 'Spades aren\'t broken yet. Lead another suit.';
+  return 'You can\'t play that card now.';
+}
+
 function onCardTap(card, playable, state, fromKeyboard = false) {
   if (amSpectator || mySeat === null) return;
   const id = `${card.rank}_${card.suit}`;
+  if (choosingPass(state)) {
+    togglePassCard(id);
+    return;
+  }
   if (!playable) {
-    if (state.phase === 'playing' && state.currentSeat === mySeat) {
-      const led = ledSuit(state);
-      if (led) showToast(`You have a ${SUIT_SINGULAR[led]}, so you must follow suit.`);
+    if (state.phase === 'playing' && state.currentSeat === mySeat && actorOf(state) === mySeat) {
+      showToast(illegalReason(state, id));
+    } else if (state.gameType === 'bridge' && state.phase === 'playing' && state.dummySeat === mySeat) {
+      showToast('You\'re the dummy this deal: your partner plays your cards.');
+    } else if (state.gameType === 'bridge' && state.phase === 'playing' && actorOf(state) === mySeat) {
+      showToast('It\'s the dummy\'s turn: play one of its cards.');
     } else if (state.phase === 'playing') {
       showToast('Wait for your turn.');
+    } else if (state.phase === 'passing') {
+      showToast('Cards passed. Waiting for the others.');
     }
     return;
   }
@@ -1398,10 +1853,27 @@ function onCardTap(card, playable, state, fromKeyboard = false) {
   });
 }
 
+function togglePassCard(id) {
+  const i = passSelection.indexOf(id);
+  if (i !== -1) passSelection.splice(i, 1);
+  else if (passSelection.length < 3) passSelection.push(id);
+  else {
+    showToast('That\'s 3 already. Tap a picked card to put it back.');
+    return;
+  }
+  if (lastState) {
+    renderMyHand(lastState);
+    renderActionSheet(lastState);
+  }
+}
+
 document.addEventListener('click', (e) => {
-  if (liftedCardId && !e.target.closest('.card')) {
+  if (liftedCardId && !e.target.closest('.card, .dh-card')) {
     liftedCardId = null;
-    if (lastState) renderMyHand(lastState);
+    if (lastState) {
+      renderMyHand(lastState);
+      renderDummy(lastState);
+    }
   }
 });
 
@@ -1411,24 +1883,42 @@ function secondsLeft(state) {
 }
 
 function turnLineText(state) {
-  const p = (s) => state.players[s];
-  const name = (s) => (s === mySeat ? 'You' : (p(s) ? p(s).name : SEAT_LABELS[s]));
-  const mine = mySeat !== null && state.currentSeat === mySeat;
+  const name = (s) => seatName(state, s);
+  const actor = actorOf(state);
+  const mine = mySeat !== null && actor === mySeat;
   switch (state.phase) {
-    case 'bidding': return mine ? 'Your bid' : `${name(state.currentSeat)} is bidding…`;
-    case 'bidding_pause': return 'Adding up the bids…';
+    case 'passing': {
+      if (!isMyAction(state) || passSent) return 'Waiting for everyone to pass…';
+      const to = state.passTargetSeat;
+      return `Pick 3 cards to pass ${PASS_WORDS[state.passDirection] || ''} to ${to === null || to === undefined ? 'another player' : name(to)}`;
+    }
+    case 'bidding':
+      if (state.gameType === 'bridge') return mine ? 'Your call' : `${name(actor)} is thinking…`;
+      return mine ? 'Your bid' : `${name(state.currentSeat)} is bidding…`;
+    case 'bidding_pause':
+      return state.gameType === 'bridge' && state.contract
+        ? `Contract: ${contractPlain(state.contract)} by ${name(state.contract.declarer)}`
+        : 'Adding up the bids…';
     case 'trump_selection': return mine ? 'Choose trump' : `${name(state.currentSeat)} is choosing trump…`;
     case 'trick_pause': return state.lastTrickWinner === mySeat ? 'You take the trick' : `${name(state.lastTrickWinner)} takes the trick`;
-    case 'round_end': return 'Round over';
+    case 'round_end': return `${roundWord(state.gameType)} over`;
     case 'game_over': return 'Match over';
     case 'playing': {
-      if (!mine) return `${name(state.currentSeat)} is playing…`;
+      const fromDummy = state.gameType === 'bridge' && state.currentSeat !== actor;
+      if (!mine) {
+        if (fromDummy && state.dummySeat === mySeat) return `${name(actor)} is playing your cards…`;
+        return fromDummy ? `${name(actor)} is playing from the dummy…` : `${name(state.currentSeat)} is playing…`;
+      }
+      const who = fromDummy ? 'Dummy\'s turn' : 'Your turn';
       const led = ledSuit(state);
-      if (!led) return 'Your turn: lead any card';
-      const hand = state.hands[mySeat] || [];
+      if (!led) {
+        if (state.gameType === 'hearts' && (state.trickHistory || []).length === 0) return `${who}: lead the 2 of Clubs`;
+        return `${who}: lead any card`;
+      }
+      const hand = state.hands[state.currentSeat] || [];
       return hand.some((c) => c.suit === led)
-        ? `Your turn: follow ${SUIT_SYMBOLS[led]} ${SUIT_NAMES[led]}`
-        : `Your turn: no ${SUIT_NAMES[led]}, so play any card`;
+        ? `${who}: follow ${SUIT_SYMBOLS[led]} ${SUIT_NAMES[led]}`
+        : `${who}: no ${SUIT_NAMES[led]}, so play any card`;
     }
     default: return '';
   }
@@ -1437,7 +1927,7 @@ function turnLineText(state) {
 function renderTurnLine(state) {
   const el = $('turnIndicator');
   const text = turnLineText(state);
-  const mine = mySeat !== null && state.currentSeat === mySeat && ['playing', 'bidding', 'trump_selection'].includes(state.phase);
+  const mine = isMyAction(state) && !(state.phase === 'passing' && passSent);
   const secs = mine ? secondsLeft(state) : null;
   el.innerHTML = text ? `<span>${escapeHTML(text)}</span>${secs !== null ? `<span class="turn-secs">${secs}s</span>` : ''}` : '';
   el.classList.toggle('mine', mine);
@@ -1458,7 +1948,7 @@ function renderTurnClocks(state) {
   for (let s = 0; s < 4; s++) {
     const el = $(`clock${visualDir(s)}`);
     if (!el) continue;
-    const active = state.currentSeat === s && ['bidding', 'playing', 'trump_selection'].includes(state.phase);
+    const active = isPending(state, s);
     el.classList.toggle('active', active);
     el.classList.toggle('urgent', active && remain <= 5000);
     el.style.setProperty('--progress', active ? String(progress) : '1');
@@ -1479,33 +1969,55 @@ function showBanner(html, ms = 2000) {
   bannerTimer = setTimeout(() => el.classList.add('hidden'), ms);
 }
 
-// ─── Bid / trump action sheets (leave the table and hand visible) ───────────
+// ─── Bid / trump / pass action sheets (leave the table and hand visible) ────
+function actionMode(state) {
+  if (!isMyAction(state)) return null;
+  if (state.phase === 'bidding') return `bid-${state.gameType}`;
+  if (state.phase === 'trump_selection' && state.gameType === 'judgement') return 'trump';
+  if (state.phase === 'passing' && !passSent) return 'pass';
+  return null;
+}
+
+const SHEETS = {
+  'bid-judgement': (s) => bidSheetHTML(s),
+  'bid-spades': (s) => spadesBidSheetHTML(s),
+  'bid-bridge': (s) => bridgeBidSheetHTML(s),
+  trump: (s) => trumpSheetHTML(s),
+  pass: (s) => passSheetHTML(s),
+};
+
 function renderActionSheet(state) {
   const sheet = $('actionSheet');
-  const mine = mySeat !== null && state.currentSeat === mySeat;
-  const mode = mine && state.phase === 'bidding' ? 'bid' : (mine && state.phase === 'trump_selection' && state.gameType === 'judgement' ? 'trump' : null);
-  if (!mode) {
+  const mode = actionMode(state);
+  if (!mode || !SHEETS[mode]) {
     sheet.classList.add('hidden');
     sheet.dataset.mode = '';
     return;
   }
-  const key = `${mode}|${state.roundNumber}|${JSON.stringify(state.bids)}|${JSON.stringify(state.hint)}`;
+  const key = `${mode}|${state.roundNumber}|${JSON.stringify(state.bids)}|${(state.auction || []).length}|${passSelection.join(',')}|${JSON.stringify(state.hint)}`;
   if (sheet.dataset.mode === key) return;
+  const sameSheet = Boolean(sheet.dataset.mode) && sheet.dataset.mode.split('|')[0] === mode;
   sheet.dataset.mode = key;
-  sheet.innerHTML = mode === 'bid' ? bidSheetHTML(state) : trumpSheetHTML(state);
+  sheet.innerHTML = SHEETS[mode](state);
+  sheet.classList.toggle('sheet-wide', mode === 'bid-bridge');
+  sheet.classList.toggle('sheet-slim', mode === 'pass');
   sheet.classList.remove('hidden');
-  const first = sheet.querySelector('.suggested') || sheet.querySelector('button');
-  if (first && !isTouch) first.focus({ preventScroll: true });
+  if (sameSheet || isTouch) return;
+  const first = sheet.querySelector('.suggested') || sheet.querySelector('button:not([disabled])');
+  if (first) first.focus({ preventScroll: true });
+}
+
+function othersBids(state) {
+  const bids = state.bids || [];
+  const partnerSeat = (mySeat + 2) % 4;
+  return [partnerSeat, (mySeat + 1) % 4, (mySeat + 3) % 4].map((s) => {
+    const who = s === partnerSeat ? `Partner ${state.players[s].name}` : state.players[s].name;
+    const b = bids[s];
+    return b === null || b === undefined ? `${escapeHTML(who)}: not yet` : `${escapeHTML(who)}: <strong>${bidText(state, b)}</strong>`;
+  }).join(' · ');
 }
 
 function bidSheetHTML(state) {
-  const bids = state.bids || [];
-  const partnerSeat = (mySeat + 2) % 4;
-  const others = [partnerSeat, (mySeat + 1) % 4, (mySeat + 3) % 4].map((s) => {
-    const who = s === partnerSeat ? `Partner ${state.players[s].name}` : state.players[s].name;
-    const b = bids[s];
-    return b === null || b === undefined ? `${escapeHTML(who)}: not yet` : `${escapeHTML(who)}: <strong>${b}</strong>`;
-  }).join(' · ');
   const hint = state.hint && state.hint.bid;
   const chips = [];
   for (let b = 6; b <= 13; b++) {
@@ -1513,11 +2025,75 @@ function bidSheetHTML(state) {
   }
   return `
     <div class="as-head"><h3 id="actionTitle">Your bid</h3><span class="as-secs" data-secs></span></div>
-    <p class="as-context">${others}</p>
+    <p class="as-context">${othersBids(state)}</p>
     <p class="as-help">How many of the 13 tricks can your team take? Partners' bids are added: the higher team picks trump.</p>
     <div class="as-options bid-options">${chips.join('')}</div>
     <div class="as-timer"><span data-timer-fill></span></div>
     <p class="as-foot">No bid in time counts as 6.${hint ? ' Practice tip: the suggestion is what an AI player would bid with your hand.' : ''}</p>`;
+}
+
+function spadesBidSheetHTML(state) {
+  const hint = state.hint ? state.hint.bid : undefined;
+  const partnerBid = (state.bids || [])[(mySeat + 2) % 4];
+  const chips = [];
+  for (let b = 0; b <= 13; b++) {
+    const on = hint === b;
+    chips.push(`<button type="button" class="bid-chip${b === 0 ? ' bid-nil' : ''}${on ? ' suggested' : ''}" data-bid="${b}" aria-label="${b === 0 ? 'Nil: take no tricks' : `Bid ${b}`}">${b === 0 ? 'Nil' : b}${on ? '<small>suggested</small>' : ''}</button>`);
+  }
+  let partnerNote = 'Your bid adds to your partner\'s for the team\'s contract.';
+  if (partnerBid === 0) partnerNote = 'Your partner bid Nil, so your bid is the team\'s whole contract.';
+  else if (typeof partnerBid === 'number') partnerNote = `Your partner bid ${partnerBid}: the team contract is ${partnerBid} plus your bid.`;
+  return `
+    <div class="as-head"><h3 id="actionTitle">Your bid</h3><span class="as-secs" data-secs></span></div>
+    <p class="as-context">${othersBids(state)}</p>
+    <p class="as-help">How many tricks will you take? ${partnerNote} Nil means none at all: +100 if you manage it, −100 if not.</p>
+    <div class="as-options bid-options spades-bids">${chips.join('')}</div>
+    <div class="as-timer"><span data-timer-fill></span></div>
+    <p class="as-foot">Each overtrick is a bag; every 10 bags cost 100 points.${state.hint ? ' Practice tip: the suggestion is what an AI player would bid.' : ''}</p>`;
+}
+
+function bridgeBidSheetHTML(state) {
+  const legal = new Set(state.legalCalls || []);
+  const hint = state.hint ? state.hint.bid : undefined;
+  let minLevel = 8;
+  for (const call of legal) if (/^[1-7]/.test(call)) minLevel = Math.min(minLevel, Number(call[0]));
+  const rows = [];
+  for (let level = minLevel; level <= 7; level++) {
+    rows.push(`<div class="bb-row">${STRAINS.map((s) => {
+      const call = `${level}${s}`;
+      const ok = legal.has(call);
+      return `<button type="button" class="bb-bid${hint === call ? ' suggested' : ''}" data-call="${call}"${ok ? '' : ' disabled'} aria-label="${level} ${s === 'N' ? 'no trump' : SUIT_NAMES[STRAIN_SUIT[s]]}">${level}${strainHTML(s)}</button>`;
+    }).join('')}</div>`);
+  }
+  const specials = [['P', 'Pass', 'bb-pass'], ['X', 'Double', 'bb-x'], ['XX', 'Redouble', 'bb-x']]
+    .filter(([call]) => call === 'P' || legal.has(call))
+    .map(([call, label, cls]) => `<button type="button" class="bb-call ${cls}${hint === call ? ' suggested' : ''}" data-call="${call}">${label}</button>`).join('');
+  const tip = hint ? `Practice tip: an AI player would call <strong>${callHTML(hint)}</strong>.` : 'No call in time counts as Pass.';
+  return `
+    <div class="as-head"><h3 id="actionTitle">Your call</h3><span class="as-secs" data-secs></span></div>
+    <div class="bb-auction">${auctionTableHTML(state, { maxRows: 4 })}</div>
+    <div class="bb-specials">${specials}</div>
+    <div class="bb-box">${rows.join('')}</div>
+    <div class="as-timer"><span data-timer-fill></span></div>
+    <p class="as-foot">${escapeHTML(vulnerabilityText(state))}. ${tip}</p>`;
+}
+
+function cardShortHTML(id) {
+  const [rank, suit] = id.split('_');
+  return `<span class="card-chip ${RED_SUITS.has(suit) ? 'suit-red' : 'suit-black'}">${rank}${SUIT_SYMBOLS[suit]}</span>`;
+}
+
+function passSheetHTML(state) {
+  const n = passSelection.length;
+  const hint = state.hint && state.hint.pass;
+  return `
+    <div class="as-head"><h3 id="actionTitle">Pass 3 cards ${PASS_WORDS[state.passDirection] || ''}</h3><span class="as-secs" data-secs></span></div>
+    <p class="as-context">To <strong>${escapeHTML(seatName(state, state.passTargetSeat))}</strong>. Tap cards in your hand to pick them.</p>
+    <p class="as-help">${n ? `Picked: ${passSelection.map(cardShortHTML).join(' ')}` : 'Good passes: the Q♠, the A♠ or K♠ without the Queen, high hearts, or a short suit to make a void.'}</p>
+    ${hint ? `<p class="as-help">Practice tip: an AI player would pass ${hint.map(cardShortHTML).join(' ')} <button type="button" class="link-btn" data-pass-hint>Use these</button></p>` : ''}
+    <div class="pass-actions"><button type="button" class="btn btn-primary" data-pass-confirm${n === 3 ? '' : ' disabled'}>${n === 3 ? 'Pass these 3' : `Pick ${3 - n} more`}</button></div>
+    <div class="as-timer"><span data-timer-fill></span></div>
+    <p class="as-foot">Out of time? The AI picks for you.</p>`;
 }
 
 function trumpSheetHTML(state) {
@@ -1541,17 +2117,43 @@ function trumpSheetHTML(state) {
     <p class="as-foot">No choice in time means Spades.</p>`;
 }
 
+function sendPass(sheet) {
+  if (passSelection.length !== 3 || passSent) return;
+  passSent = true;
+  sheet.classList.add('hidden');
+  playSfx('cardSelf');
+  socket.emit('passCards', { cardIds: [...passSelection] }, (res) => {
+    if (res && res.error) {
+      passSent = false;
+      showToast(res.error);
+    }
+    if (lastState) renderTable(lastState);
+  });
+  if (lastState) renderTable(lastState);
+}
+
 for (const sheetId of ['actionSheet', 'm-actionSheet']) {
   byId(sheetId).addEventListener('click', (e) => {
+    const sheet = byId(sheetId);
+    const done = (res) => res && res.error && showToast(res.error);
     const bid = e.target.closest('[data-bid]');
+    const call = e.target.closest('[data-call]');
     const suit = e.target.closest('[data-suit]');
     if (bid) {
-      byId(sheetId).classList.add('hidden');
-      socket.emit('placeBid', { bid: Number(bid.dataset.bid) }, (res) => res && res.error && showToast(res.error));
-    }
-    if (suit) {
-      byId(sheetId).classList.add('hidden');
-      socket.emit('chooseTrump', { suit: suit.dataset.suit }, (res) => res && res.error && showToast(res.error));
+      sheet.classList.add('hidden');
+      socket.emit('placeBid', { bid: Number(bid.dataset.bid) }, done);
+    } else if (call && !call.disabled) {
+      sheet.classList.add('hidden');
+      socket.emit('placeBid', { bid: call.dataset.call }, done);
+    } else if (suit) {
+      sheet.classList.add('hidden');
+      socket.emit('chooseTrump', { suit: suit.dataset.suit }, done);
+    } else if (e.target.closest('[data-pass-hint]') && lastState && lastState.hint && lastState.hint.pass) {
+      passSelection = [...lastState.hint.pass];
+      renderMyHand(lastState);
+      renderActionSheet(lastState);
+    } else if (e.target.closest('[data-pass-confirm]')) {
+      sendPass(sheet);
     }
   });
 }
@@ -1569,23 +2171,83 @@ function tickActionSheet(state) {
 }
 
 // ─── Round results (stay up until the next round; Ready skips the wait) ─────
-function renderRoundEnd(state) {
-  const modal = byId('roundEndModal');
-  if (state.phase !== 'round_end') {
-    if (!modal.classList.contains('hidden')) closeModal('roundEndModal');
-    return;
-  }
-  const summary = state.lastRoundSummary || {};
-  const winner = summary.roundWinnerTeam;
-  const scores = teamScores(state);
-  byId('roundEndEyebrow').textContent = `Round ${state.roundNumber} of ${state.totalRounds}`;
-  let title;
-  if (winner === null || winner === undefined) title = 'Round drawn';
-  else if (!amSpectator && winner === myTeam()) title = `${teamName(state, winner)} won the round!`;
-  else title = `${teamName(state, winner)} won the round`;
-  byId('roundEndTitle').textContent = title.replace(/^You & /, 'You and ');
+function signed(n) {
+  return n > 0 ? `+${n}` : String(n);
+}
 
+function playerRow(state, seat, detailHTML) {
+  const p = state.players[seat];
+  return `<li class="${seat === mySeat ? 'mine' : ''}">${avatarHTML(p ? p.avatar : DEFAULT_AVATAR, 'av-xs')}<span>${escapeHTML(seatName(state, seat))}</span><span>${detailHTML}</span></li>`;
+}
+
+function roundEndContent(state) {
+  const summary = state.lastRoundSummary || {};
   const rows = [];
+  let title = '';
+  let players = '';
+
+  if (state.gameType === 'hearts') {
+    const added = summary.added || state.handPoints || [0, 0, 0, 0];
+    const totals = summary.scores || state.scores || [0, 0, 0, 0];
+    if (summary.shooter !== null && summary.shooter !== undefined) {
+      title = summary.shooter === mySeat ? 'You shot the moon! 🌙' : `${seatName(state, summary.shooter)} shot the moon 🌙`;
+    } else {
+      const best = Math.min(...added);
+      const who = [0, 1, 2, 3].filter((s) => added[s] === best);
+      title = who.length === 1 && who[0] === mySeat ? 'Best hand: you' : `Best hand: ${who.map((s) => seatName(state, s)).join(' & ')}`;
+    }
+    const order = [0, 1, 2, 3].sort((a, b) => totals[a] - totals[b]);
+    players = order.map((s) => playerRow(state, s, `${signed(added[s])} → <strong>${totals[s]}</strong>`)).join('');
+    const match = `<div class="re-match"><span>Game ends at</span><span><strong>${state.targetScore}</strong> · lowest score wins</span></div>`;
+    return { title, rows, players, match };
+  }
+
+  const scores = teamScores(state);
+  const byPoints = state.gameType === 'spades' || state.gameType === 'bridge';
+  const match = `<div class="re-match"><span>${byPoints ? 'Score' : 'Match'}</span><span>${escapeHTML(teamName(state, 0))} <strong>${scores[0]}</strong> – <strong>${scores[1]}</strong> ${escapeHTML(teamName(state, 1))}</span></div>`;
+  const tricksOf = (s) => ((summary.tricks || state.tricks || [])[s] || 0);
+
+  if (state.gameType === 'bridge') {
+    if (summary.passedOut || !summary.contract) {
+      title = 'Passed out';
+      rows.push('<div class="re-row"><span>All four players passed</span><span>No score this deal</span></div>');
+    } else {
+      const c = summary.contract;
+      const side = c.declarer % 2;
+      const diff = summary.declarerTricks - summary.need;
+      title = diff >= 0
+        ? `${contractPlain(c)} made${diff > 0 ? `, ${plural(diff, 'overtrick')}` : ''}`
+        : `${contractPlain(c)} down ${-diff}`;
+      const vul = (summary.vulnerable || state.vulnerable || [])[side];
+      rows.push(`<div class="re-row${side === myTeam() ? ' mine' : ''}"><span>${escapeHTML(seatName(state, c.declarer))} declared <small>${vul ? 'vulnerable' : 'not vulnerable'}</small></span><span>needed ${summary.need}, took ${summary.declarerTricks} <b class="${diff >= 0 ? 'ok' : 'miss'}">${diff >= 0 ? '✓' : '✗'}</b></span></div>`);
+      const pts = summary.teamRoundPoints || [0, 0];
+      const scorer = pts[0] > 0 ? 0 : 1;
+      rows.push(`<div class="re-row${scorer === myTeam() ? ' mine' : ''}"><span>${escapeHTML(teamName(state, scorer))}</span><span><strong>${signed(pts[scorer])}</strong> points</span></div>`);
+    }
+    players = [0, 1, 2, 3].map((s) => playerRow(state, s, plural(tricksOf(s), 'trick'))).join('');
+    return { title, rows, players, match };
+  }
+
+  const winner = summary.roundWinnerTeam;
+  const word = roundWord(state.gameType).toLowerCase();
+  if (winner === null || winner === undefined) title = `${roundWord(state.gameType)} drawn`;
+  else title = `${teamName(state, winner)} won the ${word}${!amSpectator && winner === myTeam() ? '!' : ''}`;
+  title = title.replace(/^You & /, 'You and ');
+
+  if (state.gameType === 'spades') {
+    const bids = summary.bids || state.bids || [];
+    for (const team of [0, 1]) {
+      const t = (summary.teams || [])[team];
+      if (!t) continue;
+      const nils = t.nils.map((n) => `${escapeHTML(shortName(state, n.seat))} Nil ${n.made ? '✓' : '✗'}`).join(', ');
+      const detail = [t.contract ? `bid ${t.contract}, took ${t.made}` : '', nils].filter(Boolean).join(' · ');
+      const extras = [t.bags ? plural(t.bags, 'bag') : '', t.bagPenalty ? '−100 for 10 bags' : ''].filter(Boolean).join(', ');
+      rows.push(`<div class="re-row${team === myTeam() ? ' mine' : ''}"><span>${escapeHTML(teamName(state, team))} <small>${detail}</small></span><span><strong>${signed(t.points)}</strong>${extras ? ` <small>(${extras})</small>` : ''} <b class="${t.set ? 'miss' : 'ok'}">${t.set ? '✗' : '✓'}</b></span></div>`);
+    }
+    players = [0, 1, 2, 3].map((s) => playerRow(state, s, `bid ${bidText(state, bids[s])} · ${plural(tricksOf(s), 'trick')}`)).join('');
+    return { title, rows, players, match };
+  }
+
   if (state.gameType === 'judgement' && state.contractTarget) {
     for (const [team, target, role] of [[state.contractTeam, state.contractTarget, 'called trump'], [state.defenderTeam, state.defenderTarget, 'defending']]) {
       const took = teamTricks(state, team);
@@ -1598,22 +2260,35 @@ function renderRoundEnd(state) {
       rows.push(`<div class="re-row${team === myTeam() ? ' mine' : ''}"><span>${escapeHTML(teamName(state, team))}</span><span>${plural(tens[team], 'ten')} · ${plural(teamTricks(state, team), 'trick')}</span></div>`);
     }
   }
-  const players = [0, 1, 2, 3].map((s) => {
-    const p = state.players[s];
+  players = [0, 1, 2, 3].map((s) => {
     const bid = state.bids && state.bids[s];
-    return `<li>${avatarHTML(p.avatar, 'av-xs')}<span>${s === mySeat ? 'You' : escapeHTML(p.name)}</span><span>${state.gameType === 'judgement' && bid ? `bid ${bid} · ` : ''}${plural(state.tricks[s] || 0, 'trick')}</span></li>`;
+    return playerRow(state, s, `${state.gameType === 'judgement' && bid ? `bid ${bid} · ` : ''}${plural(state.tricks[s] || 0, 'trick')}`);
   }).join('');
+  return { title, rows, players, match };
+}
+
+function renderRoundEnd(state) {
+  const modal = byId('roundEndModal');
+  if (state.phase !== 'round_end') {
+    if (!modal.classList.contains('hidden')) closeModal('roundEndModal');
+    return;
+  }
+  const word = roundWord(state.gameType);
+  const counted = ['judgement', 'dehla', 'bridge'].includes(state.gameType);
+  byId('roundEndEyebrow').textContent = `${word} ${state.roundNumber}${counted ? ` of ${state.totalRounds}` : ''}`;
+  const { title, rows, players, match } = roundEndContent(state);
+  byId('roundEndTitle').textContent = title;
   byId('roundScores').innerHTML = `
     ${rows.join('')}
     <ul class="re-players">${players}</ul>
-    <div class="re-match"><span>Match</span><span>${escapeHTML(teamName(state, 0))} <strong>${scores[0]}</strong> – <strong>${scores[1]}</strong> ${escapeHTML(teamName(state, 1))}</span></div>`;
+    ${match}`;
 
   const btn = byId('btnReady');
   const humans = state.players.filter((p) => p && !p.isBot).length;
   const ready = (state.readySeats || []).length;
   btn.classList.toggle('hidden', amSpectator || mySeat === null);
   btn.disabled = readySent;
-  btn.textContent = readySent ? (humans > 1 ? `Waiting for others (${ready} of ${humans})` : 'Dealing…') : 'Ready for next round';
+  btn.textContent = readySent ? (humans > 1 ? `Waiting for others (${ready} of ${humans})` : 'Dealing…') : `Ready for the next ${word.toLowerCase()}`;
   if (modal.classList.contains('hidden')) openModal('roundEndModal');
   tickRoundEnd(state);
 }
@@ -1626,7 +2301,7 @@ function tickRoundEnd(state) {
     return;
   }
   const secs = Math.max(0, Math.ceil((state.nextRoundAt - Date.now()) / 1000));
-  node.textContent = `Next round in ${secs}s`;
+  node.textContent = `Next ${roundWord(state.gameType).toLowerCase()} in ${secs}s`;
 }
 
 byId('btnReady').addEventListener('click', () => {
@@ -1636,38 +2311,61 @@ byId('btnReady').addEventListener('click', () => {
 });
 
 // ─── Match over ─────────────────────────────────────────────────────────────
-function renderGameOver(winningTeam, scores) {
+function renderGameOver(winningTeam, scores, winningSeats) {
   const state = lastState;
   if (!state) return;
   closeModal('roundEndModal');
   playSfx('gameOver');
-  const draw = winningTeam !== 0 && winningTeam !== 1;
-  const iWon = !draw && !amSpectator && winningTeam === myTeam();
-  const winners = draw ? '' : teamName(state, winningTeam);
+  const game = GAME_NAMES[state.gameType];
+  const solo = isSolo(state.gameType);
   let title;
   let emoji;
-  if (draw) { title = "It's a draw"; emoji = '🤝'; }
-  else if (amSpectator) { title = `${winners} win the match`; emoji = '🏆'; }
-  else if (iWon) { title = `${winners.replace(/^You & /, 'You and ')} won!`; emoji = '🏆'; }
-  else { title = `${winners} took this one`; emoji = '🃏'; }
+  let iWon = false;
+
+  if (solo) {
+    const totals = scores || state.scores || [0, 0, 0, 0];
+    const winners = winningSeats && winningSeats.length ? winningSeats : soloStandings(state).slice(0, 1);
+    iWon = !amSpectator && winners.includes(mySeat);
+    const others = winners.filter((s) => s !== mySeat).map((s) => seatName(state, s));
+    if (iWon && !others.length) { title = 'You won!'; emoji = '🏆'; }
+    else if (iWon) { title = `You share the win with ${others.join(' & ')}`; emoji = '🤝'; }
+    else { title = `${others.join(' & ')} ${winners.length > 1 ? 'share the win' : 'wins'}`; emoji = amSpectator ? '🏆' : '🃏'; }
+    byId('gameOverSub').textContent = `${game} · lowest score wins`;
+    const order = [0, 1, 2, 3].sort((a, b) => totals[a] - totals[b]);
+    byId('finalScores').innerHTML = order.map((s) => `<div class="round-score-row${winners.includes(s) ? ' winner' : ''}"><span>${escapeHTML(seatName(state, s))}</span><span>${plural(totals[s], 'point')}</span></div>`).join('');
+  } else {
+    const draw = winningTeam !== 0 && winningTeam !== 1;
+    iWon = !draw && !amSpectator && winningTeam === myTeam();
+    const winners = draw ? '' : teamName(state, winningTeam);
+    if (draw) { title = "It's a draw"; emoji = '🤝'; }
+    else if (amSpectator) { title = `${winners} win the match`; emoji = '🏆'; }
+    else if (iWon) { title = `${winners.replace(/^You & /, 'You and ')} won!`; emoji = '🏆'; }
+    else { title = `${winners} took this one`; emoji = '🃏'; }
+    const mine = amSpectator ? 0 : myTeam();
+    const byPoints = state.gameType === 'spades' || state.gameType === 'bridge';
+    const unit = byPoints ? 'points' : 'rounds';
+    byId('gameOverSub').textContent = draw
+      ? `${game} · ${scores[0]}–${scores[1]} in ${unit}`
+      : `${game} · ${Math.max(scores[0], scores[1])}–${Math.min(scores[0], scores[1])} in ${unit}${!amSpectator && !iWon ? '. So close.' : ''}`;
+
+    const extra = [];
+    if (!byPoints) {
+      const top = [0, 1, 2, 3].reduce((best, s) => ((state.tricks[s] || 0) > (state.tricks[best] || 0) ? s : best), 0);
+      extra.push(`<div class="round-score-row muted"><span>Most tricks last round</span><span>${top === mySeat ? 'You' : escapeHTML(state.players[top].name)} (${state.tricks[top] || 0})</span></div>`);
+    }
+    const tens = state.teamTensCaptured || state.lastRoundSummary?.teamTensCaptured;
+    if (state.gameType === 'dehla' && tens) extra.push(`<div class="round-score-row muted"><span>Tens in the last round</span><span>${tens[mine]} – ${tens[1 - mine]}</span></div>`);
+    if (state.gameType === 'spades' && state.teamBags) extra.push(`<div class="round-score-row muted"><span>Bags carried</span><span>${state.teamBags[mine]} – ${state.teamBags[1 - mine]}</span></div>`);
+    byId('finalScores').innerHTML = `
+      ${[mine, 1 - mine].map((t) => `<div class="round-score-row${t === winningTeam ? ' winner' : ''}"><span>${escapeHTML(teamName(state, t))}</span><span>${plural(scores[t], byPoints ? 'point' : 'round')}</span></div>`).join('')}
+      ${extra.join('')}`;
+  }
   byId('gameOverTitle').textContent = title;
   byId('gameOverEmoji').textContent = emoji;
-  const mine = amSpectator ? 0 : myTeam();
-  const unit = 'rounds';
-  byId('gameOverSub').textContent = draw
-    ? `${GAME_NAMES[state.gameType]} · ${scores[0]}–${scores[1]} in ${unit}`
-    : `${GAME_NAMES[state.gameType]} · ${Math.max(scores[0], scores[1])}–${Math.min(scores[0], scores[1])} in ${unit}${!amSpectator && !iWon ? '. So close.' : ''}`;
-
-  const top = [0, 1, 2, 3].reduce((best, s) => ((state.tricks[s] || 0) > (state.tricks[best] || 0) ? s : best), 0);
-  const tens = state.teamTensCaptured || state.lastRoundSummary?.teamTensCaptured;
-  byId('finalScores').innerHTML = `
-    ${[mine, 1 - mine].map((t) => `<div class="round-score-row${t === winningTeam ? ' winner' : ''}"><span>${escapeHTML(teamName(state, t))}</span><span>${plural(scores[t], 'round')}</span></div>`).join('')}
-    <div class="round-score-row muted"><span>Most tricks last round</span><span>${top === mySeat ? 'You' : escapeHTML(state.players[top].name)} (${state.tricks[top] || 0})</span></div>
-    ${state.gameType === 'dehla' && tens ? `<div class="round-score-row muted"><span>Tens in the last round</span><span>${tens[mine]} – ${tens[1 - mine]}</span></div>` : ''}`;
 
   const playerActions = !amSpectator && mySeat !== null;
   byId('btnRematch').classList.toggle('hidden', !playerActions);
-  byId('btnSwapRematch').classList.toggle('hidden', !playerActions);
+  byId('btnSwapRematch').classList.toggle('hidden', !playerActions || solo);
   byId('btnPlayAgain').textContent = playerActions ? 'Leave table' : 'Back to home';
   renderRecordLine(state, iWon);
   openModal('gameOverModal');

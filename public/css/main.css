@@ -1169,3 +1169,123 @@ body.is-mobile .toast.show { transform: translateX(-50%) translateY(0); }
 .ip-body span { color: var(--muted); font-size: var(--fs-md); }
 .ip-actions { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 body.is-mobile .invite-pop { top: auto; bottom: calc(12px + env(safe-area-inset-bottom)); right: 50%; transform: translateX(50%); animation: none; }
+
+/* ── 13. Spades, Hearts & Bridge ────────────────────────────────────────── */
+/* Five games: the odd one out spans the row. */
+.game-option:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.rules-tabs, .lb-games { flex-wrap: wrap; }
+.rules-tabs button, .lb-games button { flex: 1 1 auto; }
+
+/* Hearts: everyone for themselves, so the sidebar lists four scores. */
+.hud-scores.solo .score-team, .hud-scores.solo .score-divider { display: none; }
+.solo-scores { grid-column: 1 / -1; list-style: none; display: grid; gap: 4px; }
+.solo-scores li { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 10px; }
+.solo-scores li.mine { background: rgba(89, 244, 197, 0.1); }
+.solo-scores li.mine .ss-name { color: var(--mint); }
+.ss-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ss-lead { color: var(--accent-2); }
+.ss-score { font-family: var(--font-title); font-size: var(--fs-2xl); color: var(--accent-2); font-variant-numeric: tabular-nums; }
+
+/* Hand: cards picked to pass, and cards received. */
+.card.pass-picked { transform: translateY(-22px); box-shadow: 0 0 0 3px var(--mint), 0 18px 30px rgba(0, 0, 0, 0.5); }
+body.is-mobile .m-hand-area .card.pass-picked { transform: translateY(-14px); }
+.card.received::after { content: ''; position: absolute; top: 6px; right: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 0 2px rgba(10, 18, 44, 0.8); }
+.card-chip { display: inline-block; padding: 1px 6px; margin: 0 1px; border-radius: 6px; background: #fff; font-weight: 700; font-size: var(--fs-md); line-height: 1.4; }
+.card-chip.suit-red { color: #d81953; }
+.card-chip.suit-black { color: #11152c; }
+.pass-actions { display: flex; justify-content: center; margin-top: 4px; }
+.pass-actions .btn { min-width: 180px; }
+.pass-actions .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.action-sheet.sheet-slim { width: min(420px, 92%); top: 42%; }
+
+/* Spades bids: Nil plus 1–13. */
+.spades-bids { grid-template-columns: repeat(7, 1fr); row-gap: 20px; }
+.spades-bids .bid-chip { padding: 9px 0; font-size: var(--fs-lg); }
+.bid-chip.bid-nil { color: var(--mint); }
+body.is-mobile .spades-bids { grid-template-columns: repeat(7, 1fr); row-gap: 18px; gap: 5px; }
+
+/* Bridge calls */
+.strain-nt { font-weight: 700; font-size: 0.85em; letter-spacing: -0.02em; }
+.call-pass { color: var(--muted); }
+.call-x { color: #ff9fbd; font-weight: 700; }
+.auction { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--fs-md); }
+.auction th { font-size: var(--fs-xs); color: var(--muted); font-weight: 600; padding: 2px 4px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; border-bottom: 1px solid var(--panel-border); }
+.auction th.auc-us { color: var(--mint); }
+.auction th.auc-dealer::after { content: ' ·D'; color: var(--accent-2); }
+.auction td { text-align: center; padding: 3px 2px; font-weight: 700; }
+.auction .auc-next { color: var(--accent-2); }
+
+.action-sheet.sheet-wide { width: min(400px, 94%); padding: 12px 14px 10px; }
+.bb-auction { margin: 4px 0 8px; max-height: 120px; overflow-y: auto; }
+.bb-box { display: grid; gap: 4px; max-height: 210px; overflow-y: auto; padding-right: 2px; }
+.bb-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.bb-bid, .bb-call {
+  border: 1px solid var(--panel-border);
+  background: #f5f7ff;
+  color: #11152c;
+  border-radius: 8px;
+  padding: 6px 0;
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  cursor: pointer;
+}
+.bb-bid .suit-red { color: #d81953; }
+.bb-bid .suit-black { color: #11152c; }
+.bb-bid:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35); }
+.bb-bid:disabled { opacity: 0.22; cursor: not-allowed; }
+.bb-specials { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+.bb-call { font-size: var(--fs-md); }
+.bb-pass { background: #2e9c6a; border-color: #2e9c6a; color: #fff; }
+.bb-x { background: #c2334f; border-color: #c2334f; color: #fff; }
+.bb-bid.suggested, .bb-call.suggested { box-shadow: 0 0 0 3px var(--mint); }
+body.is-mobile .bb-box { max-height: none; }
+body.is-mobile .bb-auction { max-height: 84px; }
+
+/* Bridge dummy, face up. Desktop: across the top of the felt (North) or under the
+   player in the side column (West/East). Phone: a strip under the top player. */
+.dummy-hand {
+  z-index: 6;
+  display: grid;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: rgba(8, 16, 39, 0.82);
+  border: 1px solid var(--panel-border);
+  width: max-content;
+  max-width: 100%;
+}
+.dummy-hand.my-turn { border-color: rgba(255, 209, 102, 0.7); box-shadow: 0 0 18px rgba(255, 209, 102, 0.3); }
+.table-scene.dummy-north-on { grid-template-areas: ". north ." ". dummy ." "west table east" ". south ."; }
+.dummy-north { grid-area: dummy; grid-auto-flow: column; align-items: center; column-gap: 10px; }
+.dummy-north .dh-label { grid-row: 1; }
+.dummy-west { grid-area: west; align-self: end; }
+.dummy-east { grid-area: east; align-self: end; }
+.dh-label { font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
+.dh-label strong { color: var(--accent-2); }
+.dh-row { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; min-height: 26px; }
+.dh-suit { width: 16px; text-align: center; font-size: var(--fs-lg); }
+.dh-void { color: var(--muted); padding: 0 6px; }
+.dh-card {
+  min-width: 22px;
+  height: 26px;
+  padding: 0 4px;
+  border-radius: 6px;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  background: #f5f7ff;
+  color: #11152c;
+  font-weight: 700;
+  font-size: var(--fs-md);
+  cursor: default;
+}
+.dh-row:has(.suit-red) .dh-card { color: #d81953; }
+.dh-card.playable { cursor: pointer; box-shadow: 0 0 0 2px rgba(255, 209, 102, 0.7); }
+.dh-card.playable:hover, .dh-card.lifted { transform: translateY(-3px); box-shadow: 0 0 0 2px var(--accent-2), 0 6px 12px rgba(0, 0, 0, 0.4); }
+.dummy-hand.my-turn .dh-card:not(.playable) { opacity: 0.45; }
+body.is-mobile .dummy-hand { grid-area: auto; align-self: auto; margin: 0 auto; grid-auto-flow: row; flex-shrink: 0; padding: 4px 6px; }
+body.is-mobile .dummy-hand { display: flex; flex-wrap: wrap; gap: 2px 8px; justify-content: center; align-items: center; }
+body.is-mobile .dummy-hand.hidden { display: none; }
+body.is-mobile .dh-label { width: 100%; text-align: center; }
+body.is-mobile .dh-row { min-height: 24px; }
+body.is-mobile .dh-card { min-width: 20px; height: 24px; padding: 0 3px; font-size: var(--fs-sm); }
+.dummy-north .dh-row { flex-wrap: nowrap; }
+.zone-north .pz-name, .zone-south .pz-name { max-width: 300px; }

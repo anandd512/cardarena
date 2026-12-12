@@ -84,6 +84,27 @@
             <span class="game-option-desc">Win the tricks that hold the four 10s.</span>
           </span>
         </button>
+        <button type="button" class="game-option" role="radio" aria-checked="false" data-game="spades">
+          <span class="game-option-icon" aria-hidden="true">♠️</span>
+          <span class="game-option-body">
+            <span class="game-option-name">Spades</span>
+            <span class="game-option-desc">Bid your tricks or go Nil. Spades are always trump; watch your bags.</span>
+          </span>
+        </button>
+        <button type="button" class="game-option" role="radio" aria-checked="false" data-game="hearts">
+          <span class="game-option-icon" aria-hidden="true">♥️</span>
+          <span class="game-option-body">
+            <span class="game-option-name">Hearts</span>
+            <span class="game-option-desc">Every player for themselves. Dodge hearts and the Q♠, or shoot the moon.</span>
+          </span>
+        </button>
+        <button type="button" class="game-option" role="radio" aria-checked="false" data-game="bridge">
+          <span class="game-option-icon" aria-hidden="true">🌉</span>
+          <span class="game-option-body">
+            <span class="game-option-name">Bridge</span>
+            <span class="game-option-desc">Bid a contract with your partner, then make it with the dummy face up.</span>
+          </span>
+        </button>
       </div>
       <button type="button" class="link-btn" id="btnHowToPlay">How to play Judgement</button>
 
@@ -227,6 +248,7 @@
         <div class="player-zone zone-west" id="zoneWest" data-dir="West"></div>
         <div class="player-zone zone-east" id="zoneEast" data-dir="East"></div>
         <div class="player-zone zone-south" id="zoneSouth" data-dir="South"></div>
+        <div class="dummy-hand hidden" id="dummyHand" aria-label="Dummy's cards"></div>
         <div class="felt-table" id="feltTable">
           <div class="opponent-hand hand-north" id="handNorth"></div>
           <div class="opponent-hand hand-west" id="handWest"></div>
@@ -263,6 +285,7 @@
       <div class="score-team team-ns"><span class="team-label" id="teamLabelNS">North / South</span><span class="team-score" id="scoreNS">0</span></div>
       <div class="score-divider">vs</div>
       <div class="score-team team-ew"><span class="team-label" id="teamLabelEW">East / West</span><span class="team-score" id="scoreEW">0</span></div>
+      <ol class="solo-scores hidden" id="soloScores" aria-label="Scores"></ol>
       <p class="score-goal" id="scoreGoal"></p>
     </div>
 
@@ -317,6 +340,7 @@
 
   <div class="m-game-area">
     <div class="m-player-zone" id="m-zoneNorth" data-dir="North"></div>
+    <div class="dummy-hand hidden" id="m-dummyHand" aria-label="Dummy's cards"></div>
     <div class="m-middle-row">
       <div class="m-side-zone" id="m-zoneWest" data-dir="West"></div>
       <div class="m-felt" id="m-feltTable">
@@ -416,6 +440,9 @@
     <div class="segmented rules-tabs" role="tablist" aria-label="Game">
       <button type="button" role="tab" data-rules="judgement" aria-selected="true" class="selected">Judgement</button>
       <button type="button" role="tab" data-rules="dehla" aria-selected="false">Dehla Pakad</button>
+      <button type="button" role="tab" data-rules="spades" aria-selected="false">Spades</button>
+      <button type="button" role="tab" data-rules="hearts" aria-selected="false">Hearts</button>
+      <button type="button" role="tab" data-rules="bridge" aria-selected="false">Bridge</button>
     </div>
     <div class="rules-body" id="rulesBody" role="tabpanel"></div>
   </div>
@@ -473,6 +500,9 @@
       <div class="segmented lb-games" role="radiogroup" aria-label="Game">
         <button type="button" role="radio" data-lb-game="judgement" aria-checked="true" class="selected">Judgement</button>
         <button type="button" role="radio" data-lb-game="dehla" aria-checked="false">Dehla Pakad</button>
+        <button type="button" role="radio" data-lb-game="spades" aria-checked="false">Spades</button>
+        <button type="button" role="radio" data-lb-game="hearts" aria-checked="false">Hearts</button>
+        <button type="button" role="radio" data-lb-game="bridge" aria-checked="false">Bridge</button>
       </div>
       <ol class="leaderboard" id="leaderboardList"></ol>
       <p class="lb-note" id="leaderboardNote">Only you and your friends appear here.</p>

@@ -7,14 +7,22 @@ const path    = require('path');
 
 const judgementEngine = require('./server/judgement');
 const dehlaEngine = require('./server/dehla');
-const { botBid, botChooseCard, botChooseTrump } = require('./server/bot');
+const spadesEngine = require('./server/spades');
+const heartsEngine = require('./server/hearts');
+const bridgeEngine = require('./server/bridge');
+const { botBid, botChooseCard, botChooseTrump, botPass } = require('./server/bot');
 const { createAuth } = require('./server/auth');
 const { isProduction } = require('./server/auth/config');
 
 const ENGINES = {
   judgement: judgementEngine,
   dehla: dehlaEngine,
+  spades: spadesEngine,
+  hearts: heartsEngine,
+  bridge: bridgeEngine,
 };
+// Hearts is every player for themselves; the others are two teams of partners.
+const SOLO_GAMES = new Set(['hearts']);
 
 // ─── Server Setup ─────────────────────────────────────────────────────────────
 const app    = express();
@@ -137,6 +145,7 @@ app.get('/api/rooms/:code', (req, res) => {
     hostName: host ? host.name : null,
     openSeats: game.players.filter((p) => p === null).length,
     totalRounds: game.totalRounds,
+    targetScore: game.targetScore,
     turnSeconds: Math.round(turnMs(game) / 1000),
   });
 });
@@ -184,6 +193,7 @@ function makeHuman(socket, name, avatarId) {
 function recordGameResults(game, outcome) {
   if (game._resultsRecorded) return;
   game._resultsRecorded = true;
+  if (SOLO_GAMES.has(game.gameType)) return recordSoloResults(game, outcome);
   const { winningTeam, scores } = outcome;
   const outcomes = new Map(); // userId → entry (one per account, even if seated twice)
   const signedIn = game.players
@@ -208,10 +218,37 @@ function recordGameResults(game, outcome) {
   for (const [userId, entry] of outcomes) auth.recordGameResult(userId, game.gameType, entry.won, entry);
 }
 
+/** Hearts: the lowest score wins outright; a tie for lowest is a draw for those tied. */
+function recordSoloResults(game, outcome) {
+  const winners = outcome.winningSeats || [];
+  const scores = outcome.scores || [];
+  const seen = new Set();
+  const signedIn = game.players
+    .map((player, seat) => (player && !player.isBot ? seatUserId(game, seat) : null))
+    .filter(Boolean);
+  game.players.forEach((player, seat) => {
+    const userId = seatUserId(game, seat);
+    if (!userId || !player || player.isBot || seen.has(userId)) return;
+    seen.add(userId);
+    const others = [0, 1, 2, 3].filter((s) => s !== seat);
+    const won = winners.length === 1 && winners[0] === seat;
+    const draw = winners.length > 1 && winners.includes(seat);
+    auth.recordGameResult(userId, game.gameType, won, {
+      won,
+      draw,
+      score: [scores[seat], Math.min(...others.map((s) => scores[s]))],
+      partner: null,
+      opponents: others.map((s) => game.players[s]).filter(Boolean).map((p) => p.name),
+      coPlayers: signedIn.filter((id) => id !== userId),
+    });
+  });
+}
+
 function finishGame(game, outcome) {
   game._endedAt = Date.now();
   io.to(game.roomId).emit('gameOver', {
     winningTeam: outcome.winningTeam,
+    winningSeats: outcome.winningSeats || null,
     scores: outcome.scores,
   });
   recordGameResults(game, outcome);
@@ -225,7 +262,7 @@ function botDelay(phase) {
 }
 
 function normalizeGameType(gameType) {
-  return gameType === 'dehla' ? 'dehla' : 'judgement';
+  return Object.prototype.hasOwnProperty.call(ENGINES, gameType) ? gameType : 'judgement';
 }
 
 function getEngine(typeOrGame) {
@@ -240,7 +277,7 @@ function getPhases(game) {
 }
 
 function createGameByType(roomId, gameType, options = {}) {
-  const game = getEngine(gameType).createGame(roomId, options);
+  const game = getEngine(gameType).createGame(roomId, { totalRounds: options.totalRounds, targetScore: options.targetScore });
   const seconds = Number(options.turnSeconds);
   game._turnMs = (TURN_SECONDS_OPTIONS.includes(seconds) ? seconds : DEFAULT_TURN_SECONDS) * 1000;
   return game;
@@ -279,6 +316,50 @@ function advanceAfterBiddingPauseForGame(game) {
   return engine.advanceAfterBiddingPause(game);
 }
 
+function passCardsForGame(game, seat, cardIds) {
+  const engine = getEngine(game);
+  if (!engine.passCards) return { error: 'There is no passing in this game' };
+  return engine.passCards(game, seat, cardIds);
+}
+
+/** The seat that must act now. In Bridge the declarer acts for the dummy. */
+function actorSeat(game) {
+  const engine = getEngine(game);
+  return engine.actorSeat ? engine.actorSeat(game) : game.currentSeat;
+}
+
+/** Everyone who may act now: one seat, or every seat still to pass in Hearts. */
+function pendingActors(game) {
+  const engine = getEngine(game);
+  if (engine.pendingSeats && game.phase === engine.GAME_PHASES.PASSING) return engine.pendingSeats(game);
+  const seat = actorSeat(game);
+  return seat === null || seat === undefined ? [] : [seat];
+}
+
+/**
+ * Makes the move for `actor` (an AI seat, or a player whose clock ran out).
+ * Timed-out humans get the documented defaults; everything else asks the AI.
+ */
+function autoAct(game, actor, { timedOut = false } = {}) {
+  const phases = getPhases(game);
+  if (game.phase === phases.PASSING) return passCardsForGame(game, actor, botPass(game, actor));
+  if (game.phase === phases.BIDDING) {
+    let bid;
+    if (timedOut && game.gameType === 'judgement') bid = 6;
+    else if (timedOut && game.gameType === 'bridge') bid = 'P';
+    else bid = botBid(game, game.currentSeat);
+    return placeBidForGame(game, game.currentSeat, bid);
+  }
+  if (game.phase === phases.TRUMP_SELECTION) {
+    return chooseTrumpForGame(game, game.currentSeat, timedOut ? 'spades' : botChooseTrump(game, game.currentSeat));
+  }
+  if (game.phase === phases.PLAYING) {
+    const seat = game.currentSeat; // the dummy's seat when the declarer plays it
+    return playCardForGame(game, seat, botChooseCard(game, seat));
+  }
+  return null;
+}
+
 /** The engine's per-viewer state plus table-level details the client needs. */
 function publicState(game, seat) {
   const state = getEngine(game).getPublicState(game, seat);
@@ -288,20 +369,25 @@ function publicState(game, seat) {
   state.readySeats = game._roundReady ? [...game._roundReady] : [];
   state.nextRoundAt = game.phase === getPhases(game).ROUND_END && game._nextRoundTimer ? game._nextRoundAt : null;
   state.hint = practiceHint(game, seat);
+  state.soloGame = SOLO_GAMES.has(game.gameType);
   return state;
 }
 
 /** Practice tables (one human, three AI) suggest a bid and a trump to learn from. */
 function practiceHint(game, seat) {
-  if (!game._practice || seat === null || seat === undefined || game.currentSeat !== seat) return null;
+  if (!game._practice || seat === null || seat === undefined) return null;
   const phases = getPhases(game);
-  if (game.phase !== phases.BIDDING && game.phase !== phases.TRUMP_SELECTION) return null;
+  const passing = phases.PASSING && game.phase === phases.PASSING;
+  if (!passing && game.phase !== phases.BIDDING && game.phase !== phases.TRUMP_SELECTION) return null;
+  if (!pendingActors(game).includes(seat)) return null;
   // The AI samples possible deals, so compute each hint once per turn and reuse it.
-  const key = `${game.roundNumber}|${game.phase}|${seat}`;
+  const key = `${game.roundNumber}|${game.phase}|${seat}|${(game.auction || []).length}`;
   if (game._hint && game._hint.key === key) return game._hint.value;
   let value = null;
   try {
-    value = game.phase === phases.BIDDING ? { bid: botBid(game, seat) } : { trump: botChooseTrump(game, seat) };
+    if (passing) value = { pass: botPass(game, seat) };
+    else if (game.phase === phases.BIDDING) value = { bid: botBid(game, seat) };
+    else value = { trump: botChooseTrump(game, seat) };
   } catch (_) {
     value = null;
   }
@@ -311,14 +397,16 @@ function practiceHint(game, seat) {
 
 function getTurnTimeoutMs(game) {
   const phases = getPhases(game);
-  if (game.phase === phases.BIDDING || game.phase === phases.TRUMP_SELECTION) {
+  if (game.phase === phases.BIDDING || game.phase === phases.TRUMP_SELECTION || (phases.PASSING && game.phase === phases.PASSING)) {
     return Math.max(MIN_BIDDING_TURN_MS, turnMs(game));
   }
   return turnMs(game);
 }
 
 function isActionPhase(game) {
-  const phases = getPhases(game);
+  const engine = getEngine(game);
+  if (engine.ACTION_PHASES) return engine.ACTION_PHASES.includes(game.phase);
+  const phases = engine.GAME_PHASES;
   return game.phase === phases.BIDDING || game.phase === phases.PLAYING || game.phase === phases.TRUMP_SELECTION;
 }
 
@@ -375,25 +463,19 @@ function scheduleTurnTimer(game) {
   game.turnDurationMs = timeoutMs;
   game.turnDeadlineTs = Date.now() + timeoutMs;
   const deadlineSnapshot = game.turnDeadlineTs;
-  const phases = getPhases(game);
 
   const handle = setTimeout(() => {
     if (rooms.get(game.roomId) !== game) return;
     if (game.turnDeadlineTs !== deadlineSnapshot) return;
     if (!isActionPhase(game)) return;
 
-    const seat = game.currentSeat;
-    if (seat === null || seat === undefined) return;
-
-    let result;
-    if (game.phase === phases.BIDDING) {
-      const bid = game.gameType === 'judgement' ? 6 : botBid(game, seat);
-      result = placeBidForGame(game, seat, bid);
-    } else if (game.phase === phases.TRUMP_SELECTION) {
-      result = chooseTrumpForGame(game, seat, 'spades');
-    } else {
-      result = playCardForGame(game, seat, botChooseCard(game, seat));
+    // Everyone still to act gets the default move (in Hearts, all unpassed seats).
+    let result = null;
+    for (const actor of pendingActors(game)) {
+      const r = autoAct(game, actor, { timedOut: true });
+      if (r && !r.error) result = r;
     }
+    if (!result) return;
 
     broadcastState(game);
     if (result && !result.error) {
@@ -484,35 +566,27 @@ function handleActionResult(game, result) {
 
 // ─── Bot Scheduler ────────────────────────────────────────────────────────────
 function scheduleBot(game) {
-  const seat = game.currentSeat;
-  if (seat === undefined || seat === null) return;
-  const player = game.players[seat];
-  if (!player || !player.isBot) return;
-
   // Only act in phases that require action
   if (!isActionPhase(game)) return;
-  const phases = getPhases(game);
-
-  setTimeout(() => {
-    // Re-validate; human may have acted in between, or a rematch replaced the game
-    if (rooms.get(game.roomId) !== game) return;
-    if (game.currentSeat !== seat) return;
-    if (!isActionPhase(game)) return;
-
-    let result;
-    if (game.phase === phases.BIDDING) {
-      result = placeBidForGame(game, seat, botBid(game, seat));
-    } else if (game.phase === phases.TRUMP_SELECTION) {
-      result = chooseTrumpForGame(game, seat, botChooseTrump(game, seat));
-    } else if (game.phase === phases.PLAYING) {
-      result = playCardForGame(game, seat, botChooseCard(game, seat));
-    }
-
-    if (result && !result.error) {
-      broadcastState(game);
-      handleActionResult(game, result);
-    }
-  }, botDelay(game.phase));
+  for (const actor of pendingActors(game)) {
+    const player = game.players[actor];
+    if (!player || !player.isBot) continue;
+    const phase = game.phase;
+    const turn = game.currentSeat;
+    setTimeout(() => {
+      // Re-validate; a human may have acted in between, or a rematch replaced the game
+      if (rooms.get(game.roomId) !== game) return;
+      if (game.phase !== phase || game.currentSeat !== turn) return;
+      if (!pendingActors(game).includes(actor)) return;
+      const current = game.players[actor];
+      if (!current || !current.isBot) return;
+      const result = autoAct(game, actor);
+      if (result && !result.error) {
+        broadcastState(game);
+        handleActionResult(game, result);
+      }
+    }, botDelay(game.phase));
+  }
 }
 
 /**
@@ -575,6 +649,7 @@ function startRematch(game, swapPartners) {
   const order = swapPartners ? [0, 2, 1, 3] : [0, 1, 2, 3]; // new seat i ← old seat order[i]
   const fresh = createGameByType(game.roomId, game.gameType, {
     totalRounds: game.totalRounds,
+    targetScore: game.targetScore,
     turnSeconds: turnMs(game) / 1000,
   });
   fresh._hostId = game._hostId;
@@ -610,11 +685,11 @@ io.on('connection', (socket) => {
 
   // ── Create Room ──────────────────────────────────────────────────────────
   // practice: three AI players join and the game starts straight away.
-  socket.on('createRoom', ({ playerName, gameType, totalRounds, avatar, turnSeconds, practice } = {}, cb) => {
+  socket.on('createRoom', ({ playerName, gameType, totalRounds, targetScore, avatar, turnSeconds, practice } = {}, cb) => {
     if (clients.has(socket.id)) vacateSeat(socket, { permanent: true });
     const roomId = makeRoomId();
     const selectedGameType = normalizeGameType(gameType);
-    const game   = createGameByType(roomId, selectedGameType, { totalRounds, turnSeconds });
+    const game   = createGameByType(roomId, selectedGameType, { totalRounds, targetScore, turnSeconds });
     rooms.set(roomId, game);
 
     const name   = sanitize(playerName) || 'Player';
@@ -673,10 +748,10 @@ io.on('connection', (socket) => {
   });
 
   // ── Start Simulation (all bots) ──────────────────────────────────────────
-  socket.on('startSimulation', ({ gameType, totalRounds } = {}, cb) => {
+  socket.on('startSimulation', ({ gameType, totalRounds, targetScore } = {}, cb) => {
     if (clients.has(socket.id)) vacateSeat(socket, { permanent: true });
     const newId = makeRoomId();
-    const game = createGameByType(newId, normalizeGameType(gameType), { totalRounds });
+    const game = createGameByType(newId, normalizeGameType(gameType), { totalRounds, targetScore });
     rooms.set(newId, game);
     for (let s = 0; s < 4; s++) game.players[s] = makeBot(game, s);
     clients.set(socket.id, { roomId: newId, seat: null, name: 'Spectator', isSpectator: true });
@@ -764,11 +839,29 @@ io.on('connection', (socket) => {
     handleActionResult(game, result);
   });
 
+  // ── Pass Cards (Hearts) ──────────────────────────────────────────────────
+  socket.on('passCards', ({ cardIds } = {}, cb) => {
+    const { info, game } = roomForSocket(socket);
+    if (!game || info.isSpectator) return reply(cb, { error: 'Not a player' });
+    const result = passCardsForGame(game, info.seat, cardIds);
+    if (result.error) return reply(cb, result);
+    broadcastState(game);
+    reply(cb, { ok: true });
+    handleActionResult(game, result);
+  });
+
   // ── Play Card ────────────────────────────────────────────────────────────
+  // In Bridge the declarer plays the dummy's cards, and the dummy's owner can't.
   socket.on('playCard', ({ cardId } = {}, cb) => {
     const { info, game } = roomForSocket(socket);
     if (!game || info.isSpectator) return reply(cb, { error: 'Not a player' });
-    const result = playCardForGame(game, info.seat, cardId);
+    const engine = getEngine(game);
+    if (game.phase === getPhases(game).PLAYING && actorSeat(game) !== info.seat) {
+      const dummyTurn = engine.controllerOf && engine.controllerOf(game, game.currentSeat) !== game.currentSeat && game.currentSeat === info.seat;
+      return reply(cb, { error: dummyTurn ? 'Your partner, the declarer, plays the dummy.' : 'Not your turn' });
+    }
+    const playSeat = engine.playSeatFor ? engine.playSeatFor(game, info.seat) : info.seat;
+    const result = playCardForGame(game, playSeat, cardId);
     if (result.error) return reply(cb, result);
     broadcastState(game);
     reply(cb, { ok: true });
@@ -826,6 +919,7 @@ io.on('connection', (socket) => {
         fromAvatar: me.avatar,
         gameType: game.gameType,
         totalRounds: game.totalRounds,
+        targetScore: game.targetScore,
         openSeats: game.players.filter((p) => p === null).length,
         at: Date.now(),
       };

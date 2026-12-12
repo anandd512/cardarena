@@ -7,7 +7,7 @@ const ai = require('../server/ai');
 const judgement = require('../server/judgement');
 const dehla = require('../server/dehla');
 
-const FAST = { samples: 12, minSamples: 12, budgetMs: Infinity, bidSamples: 8, trumpSamples: 8 };
+const FAST = { samples: 40, minSamples: 40, budgetMs: Infinity, bidSamples: 8, trumpSamples: 8 };
 const VALUE = { 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 10, J: 11, Q: 12, K: 13, A: 14 };
 const SUIT = { s: 'spades', h: 'hearts', d: 'diamonds', c: 'clubs' };
 
@@ -214,4 +214,133 @@ test('Judgement trump: calls the long, strong suit', () => {
   const mine = cards('Ah Kh Qh 9h 7h 5h 3h 4s 6s 2d 8d 3c 9c');
   game.hands = fillHands([null, mine, null, null], [13, 13, 13, 13], mine);
   assert.equal(ai.chooseTrump(game, 1, { seed: 10, trumpSamples: 10 }), 'hearts');
+});
+
+// ─── Spades, Hearts, Bridge ──────────────────────────────────────────────────
+const spades = require('../server/spades');
+const hearts = require('../server/hearts');
+const bridge = require('../server/bridge');
+
+/** One full hand, AI in every seat: passing, bidding or auction, then play. */
+function playFullHand(engine, gameType, seed) {
+  const game = engine.createGame('T', {});
+  engine.dealRound(game);
+  let n = 0;
+  if (game.phase === 'passing') {
+    for (let s = 0; s < 4; s++) {
+      const pass = ai.choosePass(game, s);
+      assert.equal(new Set(pass).size, 3);
+      assert.ok(!engine.passCards(game, s, pass).error);
+    }
+  }
+  while (game.phase === 'bidding') {
+    const s = game.currentSeat;
+    const bid = ai.chooseBid(game, s, { ...FAST, seed: seed + n++ });
+    const res = engine.placeBid(game, s, bid);
+    assert.ok(!res.error, `${gameType} bid ${bid}: ${res.error}`);
+  }
+  if (game.phase === 'bidding_pause') engine.advanceAfterBiddingPause(game);
+  for (let guard = 0; guard < 80 && !['round_end', 'game_over'].includes(game.phase); guard++) {
+    if (game.phase === 'trick_pause') {
+      engine.advanceAfterTrickPause(game);
+      continue;
+    }
+    const s = game.currentSeat; // in Bridge this may be the dummy, played by the declarer
+    const card = ai.chooseCard(game, s, { ...FAST, seed: seed + n++ });
+    const res = engine.playCard(game, s, ai.cardId(card));
+    assert.ok(!res.error, `${gameType}: ${res.error}`);
+  }
+  assert.ok(['round_end', 'game_over'].includes(game.phase), `${gameType} hand did not finish`);
+  return game;
+}
+
+test('AI plays complete hands of Spades, Hearts and Bridge without an illegal move', () => {
+  for (let i = 0; i < 2; i++) {
+    playFullHand(spades, 'spades', 300 + i);
+    const h = playFullHand(hearts, 'hearts', 400 + i);
+    assert.equal(h.lastRoundSummary.handPoints.reduce((a, b) => a + b, 0), 26);
+    const b = playFullHand(bridge, 'bridge', 500 + i);
+    if (b.contract) assert.equal(b.tricks.reduce((x, y) => x + y, 0), 13);
+  }
+});
+
+/**
+ * Hearts, five cards each, eight tricks already played (each one all in one suit, so
+ * no false voids). Seats 0–2 have played to this trick; seat 3, void in diamonds, holds
+ * the Queen of Spades.
+ */
+function heartsState() {
+  const game = hearts.createGame('T', {});
+  game.phase = 'playing';
+  game.heartsBroken = true;
+  const history = [
+    '4s 5s 6s 7s', '8s 9s 10s Js', '2c 3c 4c 5c', '6c 7c 8c 9c',
+    '2d 3d 4d 6d', '7d 8d 10d Jd', '2h 3h 4h 5h', '6h 7h 8h 9h',
+  ];
+  game.trickHistory = history.map((spec) => {
+    const trick = cards(spec).map((card, i) => ({ seat: i, card }));
+    return { trick, winner: 3 - (trick.length - 1), points: trick.filter((t) => t.card.suit === 'hearts').length };
+  });
+  game.handPoints = [8, 0, 0, 0]; // seat 0 won the two heart tricks
+  game.tricks = [8, 0, 0, 0];
+  game.hands = [cards('As Qd Jc Jh'), cards('Ks Ad Qc Qh'), cards('3s 2s Kc Kh'), cards('Qs Ac 10c Ah 10h')];
+  game.currentTrick = [[0, 'Kd'], [1, '5d'], [2, '9d']].map(([seat, spec]) => ({ seat, card: cards(spec)[0] }));
+  game.currentSeat = 3;
+  return game;
+}
+
+test('Hearts: void in the led suit, dumps the Queen of Spades on someone else', () => {
+  assert.equal(ai.cardId(ai.chooseCard(heartsState(), 3, { ...FAST, seed: 11 })), 'Q_spades');
+});
+
+test('Hearts pass: gets rid of a short Queen of Spades and high hearts', () => {
+  const game = hearts.createGame('T', {});
+  hearts.dealRound(game);
+  const mine = cards('Qs 4s Ah Kh 9h 3h 2d 5d 8d 7c 9c Jc 10c');
+  game.hands = fillHands([mine, null, null, null], [13, 13, 13, 13], mine);
+  const pass = ai.choosePass(game, 0);
+  assert.ok(pass.includes('Q_spades'), `passed ${pass}`);
+  assert.ok(pass.includes('A_hearts') && pass.includes('K_hearts'), `passed ${pass}`);
+});
+
+test('Spades Nil: ducks with the highest card that still loses', () => {
+  const game = spades.createGame('T', {});
+  game.phase = 'playing';
+  game.bids = [3, 4, 3, 0];
+  const mine = cards('Ah Qh 5h 2c 3d');
+  game.currentTrick = [[0, 'Kh'], [1, '4h'], [2, '9h']].map(([seat, spec]) => ({ seat, card: cards(spec)[0] }));
+  game.currentSeat = 3;
+  game.hands = fillHands([null, null, null, mine], [4, 4, 4, 5], [...mine, ...game.currentTrick.map((t) => t.card)]);
+  assert.equal(ai.cardId(ai.chooseCard(game, 3, { ...FAST, seed: 12 })), 'Q_hearts');
+});
+
+test('Spades bids: a powerhouse bids big, a weak hand bids Nil or 1', () => {
+  const game = spades.createGame('T', {});
+  spades.dealRound(game);
+  const seat = game.currentSeat;
+  const strong = cards('As Ks Qs Js 10s 9s Ah Kh Ad Kd Ac Kc 2h');
+  game.hands = fillHands([0, 1, 2, 3].map((s) => (s === seat ? strong : null)), [13, 13, 13, 13], strong);
+  assert.ok(ai.chooseBid(game, seat, { seed: 13, bidSamples: 10 }) >= 9);
+  const weak = cards('2s 3h 4h 5h 6h 2d 3d 4d 5c 6c 7c 8c 2c');
+  game.hands = fillHands([0, 1, 2, 3].map((s) => (s === seat ? weak : null)), [13, 13, 13, 13], weak);
+  assert.ok(ai.chooseBid(game, seat, { seed: 14, bidSamples: 10 }) <= 1);
+});
+
+function bridgeCall(spec, auction = []) {
+  const game = bridge.createGame('T', {});
+  bridge.dealRound(game);
+  const seat = (game.dealerSeat + auction.length) % 4;
+  const mine = cards(spec);
+  game.hands = fillHands([0, 1, 2, 3].map((s) => (s === seat ? mine : null)), [13, 13, 13, 13], mine);
+  game.auction = auction.map((call, i) => ({ seat: (game.dealerSeat + i) % 4, call }));
+  game.currentSeat = seat;
+  return ai.chooseBid(game, seat);
+}
+
+test('Bridge bidding: natural openings and a simple response', () => {
+  assert.equal(bridgeCall('As 3s Kh Qh 5h Ad 9d 7d 2d Kc Jc 8c 4c'), '1N'); // 17, balanced
+  assert.equal(bridgeCall('As Ks Js 8s 4s Kh 7h 3h Qd 5d 2d 9c 6c'), '1S'); // 13, five spades
+  assert.equal(bridgeCall('Js 8s 4s Kh 7h 3h 9d 5d 2d 9c 6c 4c 2c'), 'P'); // 4 points
+  // Partner opened 1NT; 11 points, balanced, no four-card major: straight to game.
+  assert.equal(bridgeCall('Qs 7s 3s 9h 4h Kd Qd 5d 3d Ac 8c 4c 2c', ['1N', 'P']), '3N');
 });

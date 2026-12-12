@@ -2,55 +2,67 @@
 
 /**
  * Spades Game Engine
- * 4 players, 2 teams: North/South (Team 0) vs East/West (Team 1)
- * Standard Spades rules: bid, play tricks, score.
+ * 4 players, 2 teams: South/North (Team 0) vs West/East (Team 1).
+ * Spades are always trump. Each player bids the tricks they expect to take (or Nil);
+ * partners' bids add up to the team's contract.
  * Seat positions: 0=South, 1=West, 2=North, 3=East
  */
 
-const { createDeck, shuffle, RANK_VALUES } = require('./deck');
+const { createDeck, shuffle } = require('./deck');
 
 const SEATS = ['South', 'West', 'North', 'East'];
-// Team assignments: South(0) & North(2) = Team 0 | West(1) & East(3) = Team 1
 const TEAM_OF = [0, 1, 0, 1];
+const SUITS = ['clubs', 'diamonds', 'hearts', 'spades'];
+const TARGETS = [200, 300, 500];
+const DEFAULT_TARGET = 300;
+const MERCY = -200; // a team this far down loses
+const MAX_HANDS = 40;
 
 const GAME_PHASES = {
-  WAITING:   'waiting',
-  BIDDING:   'bidding',
-  PLAYING:   'playing',
+  WAITING: 'waiting',
+  BIDDING: 'bidding',
+  PLAYING: 'playing',
   TRICK_PAUSE: 'trick_pause',
   ROUND_END: 'round_end',
   GAME_OVER: 'game_over',
 };
+const ACTION_PHASES = [GAME_PHASES.BIDDING, GAME_PHASES.PLAYING];
 
-function createGame(roomId) {
+const id = (c) => `${c.rank}_${c.suit}`;
+
+function createGame(roomId, options = {}) {
   return {
     roomId,
     gameType: 'spades',
     phase: GAME_PHASES.WAITING,
-    players: [null, null, null, null], // { id, name, isBot }
+    players: [null, null, null, null],
     hands: [[], [], [], []],
     bids: [null, null, null, null],
-    tricks: [0, 0, 0, 0],          // tricks won this round per seat
-    teamScore: [0, 0],              // cumulative score per team
-    teamBags: [0, 0],               // bags (overtricks) per team
+    tricks: [0, 0, 0, 0],
+    teamScore: [0, 0],
+    teamBags: [0, 0], // bags since the last 10-bag penalty
     spadesBroken: false,
-    currentTrick: [],               // [{ seat, card }]
-    trickHistory: [],               // completed tricks
-    currentSeat: 0,                 // whose turn it is
+    currentTrick: [],
+    trickHistory: [],
+    currentSeat: 0,
     dealerSeat: 0,
     roundNumber: 0,
-    targetScore: 500,
+    targetScore: clampTarget(options.targetScore),
     lastTrickWinner: null,
     lastBidWinnerSeat: null,
     roundSummaries: [],
     lastRoundSummary: null,
     turnDeadlineTs: null,
-    turnDurationMs: 15000,
+    turnDurationMs: 30000,
     log: [],
   };
 }
 
-// ---------- DEAL ----------
+function clampTarget(value) {
+  const n = Number(value);
+  return TARGETS.includes(n) ? n : DEFAULT_TARGET;
+}
+
 function dealRound(game) {
   const deck = shuffle(createDeck());
   game.hands = [[], [], [], []];
@@ -61,345 +73,260 @@ function dealRound(game) {
   game.trickHistory = [];
   game.lastTrickWinner = null;
   game.lastBidWinnerSeat = null;
+  game.lastRoundSummary = null;
   game.roundNumber++;
 
-  // Deal 13 cards to each player
-  for (let i = 0; i < 52; i++) {
-    game.hands[i % 4].push(deck[i]);
-  }
-  // Sort each hand
-  for (let s = 0; s < 4; s++) {
-    game.hands[s].sort((a, b) => {
-      const si = ['spades','hearts','diamonds','clubs'].indexOf(a.suit) -
-                 ['spades','hearts','diamonds','clubs'].indexOf(b.suit);
-      return si !== 0 ? si : a.value - b.value;
-    });
+  for (let i = 0; i < 52; i++) game.hands[i % 4].push(deck[i]);
+  for (const hand of game.hands) {
+    hand.sort((a, b) => SUITS.indexOf(a.suit) - SUITS.indexOf(b.suit) || a.value - b.value);
   }
 
-  // Bidding starts left of dealer
   game.currentSeat = (game.dealerSeat + 1) % 4;
   game.phase = GAME_PHASES.BIDDING;
-  _log(game, `Round ${game.roundNumber} dealt. Bidding starts with ${SEATS[game.currentSeat]}.`);
+  _log(game, `Hand ${game.roundNumber} dealt. Bidding starts with ${SEATS[game.currentSeat]}.`);
 }
 
-// ---------- BID ----------
 function placeBid(game, seat, bid) {
   if (game.phase !== GAME_PHASES.BIDDING) return { error: 'Not in bidding phase' };
   if (game.currentSeat !== seat) return { error: 'Not your turn to bid' };
-  if (typeof bid !== 'number' || bid < 0 || bid > 13) return { error: 'Invalid bid (0-13)' };
+  if (!Number.isInteger(bid) || bid < 0 || bid > 13) return { error: 'Invalid bid (Nil or 1–13)' };
 
   game.bids[seat] = bid;
-  _log(game, `${SEATS[seat]} bids ${bid === 0 ? 'NIL' : bid}.`);
-
+  _log(game, `${SEATS[seat]} bids ${bid === 0 ? 'Nil' : bid}.`);
   game.currentSeat = (seat + 1) % 4;
 
-  // All bids placed?
-  if (game.bids.every(b => b !== null)) {
+  if (game.bids.every((b) => b !== null)) {
     game.phase = GAME_PHASES.PLAYING;
-    game.lastBidWinnerSeat = _computeBidWinnerSeat(game);
-    const bidWinner = game.lastBidWinnerSeat;
-    if (bidWinner !== null) {
-      _log(game, `${SEATS[bidWinner]} wins the bidding with ${game.bids[bidWinner] === 0 ? 'NIL' : game.bids[bidWinner]}.`);
-    }
-    _log(game, `Team 1 bid total: ${_teamBidTotal(game, 0)}. Team 2 bid total: ${_teamBidTotal(game, 1)}.`);
-    // Play starts left of dealer
     game.currentSeat = (game.dealerSeat + 1) % 4;
-    _log(game, `All bids in. Play starts with ${SEATS[game.currentSeat]}.`);
+    _log(game, `Team bids: ${teamBid(game, 0)} and ${teamBid(game, 1)}. ${SEATS[game.currentSeat]} leads.`);
   }
-
   return { ok: true };
 }
 
-// ---------- PLAY CARD ----------
+/** The team's contract: the sum of its non-Nil bids. */
+function teamBid(game, team) {
+  return [team, team + 2].reduce((sum, s) => sum + (game.bids[s] || 0), 0);
+}
+
+function getLegalCards(game, seat) {
+  return legalFor(game.hands[seat], game.currentTrick, game.spadesBroken);
+}
+
+/** Follow suit if you can; spades can't be led until broken (unless that's all you have). */
+function legalFor(hand, trick, spadesBroken) {
+  if (!trick.length) {
+    if (spadesBroken) return hand;
+    const nonSpades = hand.filter((c) => c.suit !== 'spades');
+    return nonSpades.length ? nonSpades : hand;
+  }
+  const led = trick[0].card.suit;
+  const follow = hand.filter((c) => c.suit === led);
+  return follow.length ? follow : hand;
+}
+
 function playCard(game, seat, cardId) {
   if (game.phase !== GAME_PHASES.PLAYING) return { error: 'Not in playing phase' };
   if (game.currentSeat !== seat) return { error: 'Not your turn' };
 
-  const handIdx = game.hands[seat].findIndex(c => `${c.rank}_${c.suit}` === cardId);
+  const handIdx = game.hands[seat].findIndex((c) => id(c) === cardId);
   if (handIdx === -1) return { error: 'Card not in hand' };
-
-  const card = game.hands[seat][handIdx];
-
-  // Validate legal play
-  const legal = getLegalCards(game, seat);
-  if (!legal.find(c => `${c.rank}_${c.suit}` === cardId)) {
+  if (!getLegalCards(game, seat).some((c) => id(c) === cardId)) {
+    const card = game.hands[seat][handIdx];
+    if (!game.currentTrick.length && card.suit === 'spades') return { error: "Spades haven't been broken yet, so you can't lead one." };
     return { error: 'Illegal card play' };
   }
 
-  // Remove from hand
-  game.hands[seat].splice(handIdx, 1);
-
-  // Track spades broken
+  const card = game.hands[seat].splice(handIdx, 1)[0];
   if (card.suit === 'spades' && !game.spadesBroken) {
     game.spadesBroken = true;
     _log(game, 'Spades have been broken!');
   }
-
   game.currentTrick.push({ seat, card });
   _log(game, `${SEATS[seat]} plays ${card.rank} of ${card.suit}.`);
 
-  // Trick complete?
-  if (game.currentTrick.length === 4) {
-    return _completeTrick(game);
-  }
-
+  if (game.currentTrick.length === 4) return _completeTrick(game);
   game.currentSeat = (seat + 1) % 4;
   return { ok: true };
 }
 
-function getLegalCards(game, seat) {
-  const hand = game.hands[seat];
-  const trick = game.currentTrick;
-
-  // Leading the trick
-  if (trick.length === 0) {
-    if (!game.spadesBroken) {
-      const nonSpades = hand.filter(c => c.suit !== 'spades');
-      // Must lead non-spade unless only spades in hand
-      return nonSpades.length > 0 ? nonSpades : hand;
-    }
-    return hand;
-  }
-
-  // Following: must follow suit if possible
-  const ledSuit = trick[0].card.suit;
-  const matching = hand.filter(c => c.suit === ledSuit);
-  return matching.length > 0 ? matching : hand;
+function _beats(challenger, current, led) {
+  if (challenger.suit === 'spades' && current.suit !== 'spades') return true;
+  if (current.suit === 'spades' && challenger.suit !== 'spades') return false;
+  if (challenger.suit === current.suit) return challenger.value > current.value;
+  return challenger.suit === led && current.suit !== led;
 }
 
-// ---------- SCORE TRICK ----------
 function _completeTrick(game) {
   const trick = game.currentTrick;
-  const ledSuit = trick[0].card.suit;
+  const led = trick[0].card.suit;
   let winner = trick[0];
-
-  for (let i = 1; i < trick.length; i++) {
-    const entry = trick[i];
-    if (_beats(entry.card, winner.card, ledSuit)) {
-      winner = entry;
-    }
-  }
+  for (let i = 1; i < 4; i++) if (_beats(trick[i].card, winner.card, led)) winner = trick[i];
 
   game.tricks[winner.seat]++;
   game.trickHistory.push({ trick: [...trick], winner: winner.seat });
   game.lastTrickWinner = winner.seat;
   game.phase = GAME_PHASES.TRICK_PAUSE;
+  game.currentSeat = winner.seat;
+  _log(game, `${SEATS[winner.seat]} wins the trick.`);
 
-  _log(game, `${SEATS[winner.seat]} wins the trick. (${game.tricks[winner.seat]} total)`);
-
-  const roundWillEnd = game.hands.every(h => h.length === 0);
+  const roundWillEnd = game.hands.every((h) => h.length === 0);
   return { ok: true, trickComplete: true, trickWinner: winner.seat, roundWillEnd };
 }
 
 function advanceAfterTrickPause(game) {
   if (game.phase !== GAME_PHASES.TRICK_PAUSE) return { error: 'No trick pause to advance' };
-
-  const winnerSeat = game.lastTrickWinner;
   game.currentTrick = [];
-
-  // Round over?
-  if (game.hands.every(h => h.length === 0)) {
-    return _scoreRound(game);
-  }
-
+  if (game.hands.every((h) => h.length === 0)) return _scoreRound(game);
   game.phase = GAME_PHASES.PLAYING;
-  game.currentSeat = winnerSeat;
-  return { ok: true, trickWinner: winnerSeat };
+  game.currentSeat = game.lastTrickWinner;
+  return { ok: true, trickWinner: game.lastTrickWinner };
 }
 
-function _beats(challenger, current, ledSuit) {
-  if (challenger.suit === 'spades' && current.suit !== 'spades') return true;
-  if (current.suit === 'spades' && challenger.suit !== 'spades') return false;
-  if (challenger.suit === current.suit) return challenger.value > current.value;
-  // challenger is off-suit non-spade, current is led suit — challenger loses
-  if (challenger.suit !== current.suit && challenger.suit !== 'spades') return false;
-  return false;
-}
-
-// ---------- SCORE ROUND ----------
-function _scoreRound(game) {
-  game.phase = GAME_PHASES.ROUND_END;
-  const roundLog = [];
-
-  const teamRoundPoints = [0, 0];
-  for (let team = 0; team < 2; team++) {
-    const seats = [0, 1, 2, 3].filter(s => TEAM_OF[s] === team);
-    const teamBid = seats.reduce((sum, s) => sum + (game.bids[s] || 0), 0);
-    const teamTricks = seats.reduce((sum, s) => sum + game.tricks[s], 0);
-
-    // Nil bids evaluated per player
-    let nilBonus = 0;
-    for (const s of seats) {
-      if (game.bids[s] === 0) {
-        if (game.tricks[s] === 0) {
-          nilBonus += 100;
-          _log(game, `${SEATS[s]} made NIL! +100 for Team ${team + 1}.`);
-        } else {
-          nilBonus -= 100;
-          _log(game, `${SEATS[s]} failed NIL! -100 for Team ${team + 1}.`);
-        }
-      }
-    }
-
-    const nonNilBid = seats.reduce((sum, s) => sum + (game.bids[s] === 0 ? 0 : game.bids[s]), 0);
-
-    let points = 0;
-    if (teamTricks >= nonNilBid) {
-      points = nonNilBid * 10 + (teamTricks - nonNilBid); // overtricks = bags
-      const bags = teamTricks - nonNilBid;
-      game.teamBags[team] += bags;
-
-      // Bag penalty: -100 every 10 bags
-      const prevBagPenalties = Math.floor((game.teamBags[team] - bags) / 10);
-      const newBagPenalties  = Math.floor(game.teamBags[team] / 10);
-      if (newBagPenalties > prevBagPenalties) {
-        points -= 100;
-        _log(game, `Team ${team + 1} hit 10 bags! -100 penalty.`);
-      }
+/**
+ * One team's result for a hand (shared with the AI).
+ *  - Contract made: 10 per bid trick, +1 per overtrick ("bag"). Set: −10 per bid trick.
+ *  - Nil: +100 if that player takes no tricks, −100 if they take any. A Nil bidder's
+ *    tricks don't count toward their partner's bid; they count as bags.
+ *  - Every 10 bags costs 100 points.
+ */
+function scoreTeam(bids, tricks, team, bagsBefore) {
+  const seats = [team, team + 2];
+  let points = 0;
+  let bags = 0;
+  const nils = [];
+  let contract = 0;
+  let made = 0;
+  for (const s of seats) {
+    if (bids[s] === 0) {
+      const ok = tricks[s] === 0;
+      points += ok ? 100 : -100;
+      bags += tricks[s];
+      nils.push({ seat: s, made: ok });
     } else {
-      points = -(nonNilBid * 10);
-      _log(game, `Team ${team + 1} set! -${nonNilBid * 10} points.`);
+      contract += bids[s] || 0;
+      made += tricks[s];
     }
-
-    const totalRoundPoints = points + nilBonus;
-    teamRoundPoints[team] = totalRoundPoints;
-    game.teamScore[team] += totalRoundPoints;
-    roundLog.push({
-      team, teamBid, teamTricks, points: totalRoundPoints,
-      totalScore: game.teamScore[team],
-    });
-
-    _log(game, `Team ${team + 1}: bid ${teamBid}, took ${teamTricks} tricks → ${points + nilBonus > 0 ? '+' : ''}${points + nilBonus} pts (total: ${game.teamScore[team]})`);
   }
+  const set = contract > 0 && made < contract;
+  if (contract > 0) {
+    if (set) points -= contract * 10;
+    else {
+      points += contract * 10;
+      bags += made - contract;
+    }
+  } else {
+    bags += made;
+  }
+  points += bags;
+  let bagTotal = bagsBefore + bags;
+  let bagPenalty = false;
+  if (bagTotal >= 10) {
+    points -= 100;
+    bagTotal -= 10;
+    bagPenalty = true;
+  }
+  return { points, bags, bagTotal, bagPenalty, contract, made, set, nils };
+}
 
-  const roundWinnerTeam = teamRoundPoints[0] === teamRoundPoints[1]
-    ? null
-    : (teamRoundPoints[0] > teamRoundPoints[1] ? 0 : 1);
+function _scoreRound(game) {
+  const teams = [0, 1].map((t) => scoreTeam(game.bids, game.tricks, t, game.teamBags[t]));
+  for (const t of [0, 1]) {
+    const r = teams[t];
+    game.teamScore[t] += r.points;
+    game.teamBags[t] = r.bagTotal;
+    for (const n of r.nils) _log(game, `${SEATS[n.seat]} ${n.made ? 'made' : 'failed'} Nil.`);
+    if (r.set) _log(game, `Team ${t + 1} was set (${r.made} of ${r.contract}).`);
+    if (r.bagPenalty) _log(game, `Team ${t + 1} hit 10 bags: −100.`);
+  }
+  const teamRoundPoints = teams.map((r) => r.points);
   game.lastRoundSummary = {
     roundNumber: game.roundNumber,
     teamRoundPoints,
-    roundWinnerTeam,
+    teams,
+    roundWinnerTeam: teamRoundPoints[0] === teamRoundPoints[1] ? null : (teamRoundPoints[0] > teamRoundPoints[1] ? 0 : 1),
     teamScores: [...game.teamScore],
+    bids: [...game.bids],
+    tricks: [...game.tricks],
   };
   game.roundSummaries.push(game.lastRoundSummary);
+  game.phase = GAME_PHASES.ROUND_END;
 
-  // Check win condition
-  const winner = game.teamScore.findIndex(s => s >= game.targetScore);
-  if (winner !== -1) {
-    // Edge: both teams hit target — highest score wins
-    if (game.teamScore[0] >= game.targetScore && game.teamScore[1] >= game.targetScore) {
-      const w = game.teamScore[0] > game.teamScore[1] ? 0 : 1;
-      game.phase = GAME_PHASES.GAME_OVER;
-      _log(game, `GAME OVER! Team ${w + 1} wins with ${game.teamScore[w]} points!`);
-      return { ok: true, roundEnd: true, gameOver: true, winningTeam: w, scores: game.teamScore, roundLog };
-    }
+  const [a, b] = game.teamScore;
+  let winner = null;
+  const someoneReached = a >= game.targetScore || b >= game.targetScore;
+  if (a <= MERCY && b > MERCY) winner = 1;
+  else if (b <= MERCY && a > MERCY) winner = 0;
+  else if (someoneReached && a !== b) winner = a > b ? 0 : 1;
+
+  if (winner !== null || game.roundNumber >= MAX_HANDS) {
     game.phase = GAME_PHASES.GAME_OVER;
-    _log(game, `GAME OVER! Team ${winner + 1} wins with ${game.teamScore[winner]} points!`);
-    return { ok: true, roundEnd: true, gameOver: true, winningTeam: winner, scores: game.teamScore, roundLog };
+    _log(game, winner === null ? 'GAME OVER! Match tied.' : `GAME OVER! Team ${winner + 1} wins ${game.teamScore[winner]}–${game.teamScore[1 - winner]}.`);
+    return { ok: true, roundEnd: true, gameOver: true, winningTeam: winner, scores: [...game.teamScore] };
   }
-
-  // Next round
   game.dealerSeat = (game.dealerSeat + 1) % 4;
-  return { ok: true, roundEnd: true, gameOver: false, roundLog };
-}
-
-// ---------- HELPERS ----------
-function _log(game, msg) {
-  const entry = { time: Date.now(), msg };
-  game.log.push(entry);
-  // Keep last 200 log entries
-  if (game.log.length > 200) game.log.shift();
+  return { ok: true, roundEnd: true, gameOver: false, scores: [...game.teamScore] };
 }
 
 function getPublicState(game, viewerSeat) {
-  const competition = _buildCompetitionSummary(game);
-  // Returns state safe to send to a specific seat (hide other hands)
+  const seated = viewerSeat !== null && viewerSeat !== undefined;
+  const over = game.phase === GAME_PHASES.ROUND_END || game.phase === GAME_PHASES.GAME_OVER;
   return {
     roomId: game.roomId,
-    gameType: game.gameType || 'spades',
+    gameType: game.gameType,
     phase: game.phase,
     players: game.players,
     hands: game.hands.map((hand, s) => {
-      if (viewerSeat === null || viewerSeat === undefined) {
-        // Spectator: always reveal South hand for cinematic simulation viewing.
-        if (s === 0) return hand;
-        if (game.phase === GAME_PHASES.ROUND_END || game.phase === GAME_PHASES.GAME_OVER) return hand;
-        return hand.map(() => ({ hidden: true }));
-      }
-      return s === viewerSeat ? hand : hand.map(() => ({ hidden: true }));
+      if (seated ? s === viewerSeat : (s === 0 || over)) return hand;
+      return hand.map(() => ({ hidden: true }));
     }),
-    handCounts: game.hands.map(h => h.length),
+    handCounts: game.hands.map((h) => h.length),
     bids: game.bids,
     tricks: game.tricks,
     teamScore: game.teamScore,
     teamBags: game.teamBags,
+    teamBids: [teamBid(game, 0), teamBid(game, 1)],
     spadesBroken: game.spadesBroken,
+    trumpSuit: 'spades',
     currentTrick: game.currentTrick,
     trickHistory: game.trickHistory.slice(-5),
     currentSeat: game.currentSeat,
+    actorSeat: game.currentSeat,
     dealerSeat: game.dealerSeat,
     roundNumber: game.roundNumber,
     targetScore: game.targetScore,
     lastTrickWinner: game.lastTrickWinner,
-    lastBidWinnerSeat: game.lastBidWinnerSeat,
+    lastBidWinnerSeat: null,
     lastRoundSummary: game.lastRoundSummary,
-    competition,
     turnDeadlineTs: game.turnDeadlineTs,
     turnDurationMs: game.turnDurationMs,
-    legalCards: viewerSeat !== null && viewerSeat !== undefined && game.phase === GAME_PHASES.PLAYING && game.currentSeat === viewerSeat
-      ? getLegalCards(game, viewerSeat).map(c => `${c.rank}_${c.suit}`)
+    legalCards: seated && game.phase === GAME_PHASES.PLAYING && game.currentSeat === viewerSeat
+      ? getLegalCards(game, viewerSeat).map(id)
       : [],
     log: game.log.slice(-20),
   };
 }
 
-function _computeBidWinnerSeat(game) {
-  let winner = null;
-  let maxBid = -1;
-  for (let s = 0; s < 4; s++) {
-    const b = game.bids[s];
-    if (b !== null && b > maxBid) {
-      maxBid = b;
-      winner = s;
-    }
-  }
-  return winner;
-}
-
-function _teamBidTotal(game, team) {
-  return [0, 1, 2, 3]
-    .filter(s => TEAM_OF[s] === team)
-    .reduce((sum, s) => sum + (game.bids[s] || 0), 0);
-}
-
-function _buildCompetitionSummary(game) {
-  const leaderTeam = game.teamScore[0] === game.teamScore[1]
-    ? null
-    : (game.teamScore[0] > game.teamScore[1] ? 0 : 1);
-  const leadBy = Math.abs(game.teamScore[0] - game.teamScore[1]);
-  const pointsToWin = [
-    Math.max(0, game.targetScore - game.teamScore[0]),
-    Math.max(0, game.targetScore - game.teamScore[1]),
-  ];
-  const avgRoundGain = game.roundSummaries.length > 0
-    ? Math.max(1, Math.round(
-      game.roundSummaries.reduce((sum, r) => sum + Math.max(r.teamRoundPoints[0], r.teamRoundPoints[1]), 0) /
-      game.roundSummaries.length
-    ))
-    : 60;
-  const estRoundsRemaining = Math.max(1, Math.ceil(Math.max(pointsToWin[0], pointsToWin[1]) / avgRoundGain));
-  return { leaderTeam, leadBy, pointsToWin, estRoundsRemaining };
+function _log(game, msg) {
+  game.log.push({ time: Date.now(), msg });
+  if (game.log.length > 200) game.log.shift();
 }
 
 module.exports = {
   GAME_PHASES,
+  ACTION_PHASES,
   SEATS,
   TEAM_OF,
+  SUITS,
+  TARGETS,
+  MERCY,
   createGame,
   dealRound,
   placeBid,
   playCard,
   advanceAfterTrickPause,
   getLegalCards,
+  legalFor,
+  scoreTeam,
+  teamBid,
   getPublicState,
 };
