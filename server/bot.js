@@ -18,7 +18,7 @@ function botChooseCard(game, seat) {
   return ai.cardId(ai.chooseCard(game, seat));
 }
 
-/** Judgement trump suit. */
+/** Trump suit (Judgement, Teen Do Paanch). */
 function botChooseTrump(game, seat) {
   return ai.chooseTrump(game, seat);
 }
@@ -28,4 +28,9 @@ function botPass(game, seat) {
   return ai.choosePass(game, seat);
 }
 
-module.exports = { botBid, botChooseCard, botChooseTrump, botPass };
+/** Badam Satti, Cabo, Teen Do Paanch: the whole move as an action object. */
+function botAction(game, seat) {
+  return ai.chooseAction(game, seat);
+}
+
+module.exports = { botBid, botChooseCard, botChooseTrump, botPass, botAction };

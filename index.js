@@ -10,7 +10,10 @@ const dehlaEngine = require('./server/dehla');
 const spadesEngine = require('./server/spades');
 const heartsEngine = require('./server/hearts');
 const bridgeEngine = require('./server/bridge');
-const { botBid, botChooseCard, botChooseTrump, botPass } = require('./server/bot');
+const badamEngine = require('./server/badam');
+const caboEngine = require('./server/cabo');
+const teenDoPaanchEngine = require('./server/teendopaanch');
+const { botBid, botChooseCard, botChooseTrump, botPass, botAction } = require('./server/bot');
 const { createAuth } = require('./server/auth');
 const { isProduction } = require('./server/auth/config');
 
@@ -20,9 +23,12 @@ const ENGINES = {
   spades: spadesEngine,
   hearts: heartsEngine,
   bridge: bridgeEngine,
+  badam: badamEngine,
+  cabo: caboEngine,
+  teendopaanch: teenDoPaanchEngine,
 };
-// Hearts is every player for themselves; the others are two teams of partners.
-const SOLO_GAMES = new Set(['hearts']);
+// Every player for themselves (the rest are two teams of partners, seats 0+2 vs 1+3).
+const SOLO_GAMES = new Set(['hearts', 'badam', 'cabo', 'teendopaanch']);
 
 // ─── Server Setup ─────────────────────────────────────────────────────────────
 const app    = express();
@@ -144,6 +150,7 @@ app.get('/api/rooms/:code', (req, res) => {
     status: game.phase === phases.WAITING ? 'waiting' : (game.phase === phases.GAME_OVER ? 'over' : 'playing'),
     hostName: host ? host.name : null,
     openSeats: game.players.filter((p) => p === null).length,
+    playerCount: game.players.length,
     totalRounds: game.totalRounds,
     targetScore: game.targetScore,
     turnSeconds: Math.round(turnMs(game) / 1000),
@@ -153,7 +160,7 @@ app.get('/api/rooms/:code', (req, res) => {
 // ─── Seats, accounts and hosts ────────────────────────────────────────────────
 function setSeatUser(game, seat, userId) {
   // Kept off `game.players`, which is broadcast to every client as-is.
-  if (!game._seatUserIds) game._seatUserIds = [null, null, null, null];
+  if (!game._seatUserIds) game._seatUserIds = game.players.map(() => null);
   game._seatUserIds[seat] = userId || null;
 }
 
@@ -218,8 +225,10 @@ function recordGameResults(game, outcome) {
   for (const [userId, entry] of outcomes) auth.recordGameResult(userId, game.gameType, entry.won, entry);
 }
 
-/** Hearts: the lowest score wins outright; a tie for lowest is a draw for those tied. */
+/** Every player for themselves: the best score wins outright (lowest, or highest in Teen
+ * Do Paanch); a tie for best is a draw for those tied. */
 function recordSoloResults(game, outcome) {
+  const best = getEngine(game).SCORE_ORDER === 'high' ? Math.max : Math.min;
   const winners = outcome.winningSeats || [];
   const scores = outcome.scores || [];
   const seen = new Set();
@@ -230,13 +239,13 @@ function recordSoloResults(game, outcome) {
     const userId = seatUserId(game, seat);
     if (!userId || !player || player.isBot || seen.has(userId)) return;
     seen.add(userId);
-    const others = [0, 1, 2, 3].filter((s) => s !== seat);
+    const others = game.players.map((_, s) => s).filter((s) => s !== seat);
     const won = winners.length === 1 && winners[0] === seat;
     const draw = winners.length > 1 && winners.includes(seat);
     auth.recordGameResult(userId, game.gameType, won, {
       won,
       draw,
-      score: [scores[seat], Math.min(...others.map((s) => scores[s]))],
+      score: [scores[seat], best(...others.map((s) => scores[s]))],
       partner: null,
       opponents: others.map((s) => game.players[s]).filter(Boolean).map((p) => p.name),
       coPlayers: signedIn.filter((id) => id !== userId),
@@ -254,9 +263,15 @@ function finishGame(game, outcome) {
   recordGameResults(game, outcome);
 }
 
-function botDelay(phase) {
-  if (phase === 'bidding') {
+function botDelay(game, actor) {
+  if (game.phase === 'bidding') {
     return BOT_BID_MS_MIN + Math.random() * (BOT_BID_MS_MAX - BOT_BID_MS_MIN);
+  }
+  // Badam Satti has a move for every card in the deck (and passes): keep it brisk, and
+  // a forced pass quicker still.
+  if (game.gameType === 'badam') {
+    if (!badamEngine.getLegalCards(game, actor).length) return 700;
+    return 900 + Math.random() * 700;
   }
   return BOT_PLAY_MS_MIN + Math.random() * (BOT_PLAY_MS_MAX - BOT_PLAY_MS_MIN);
 }
@@ -277,7 +292,11 @@ function getPhases(game) {
 }
 
 function createGameByType(roomId, gameType, options = {}) {
-  const game = getEngine(gameType).createGame(roomId, { totalRounds: options.totalRounds, targetScore: options.targetScore });
+  const game = getEngine(gameType).createGame(roomId, {
+    totalRounds: options.totalRounds,
+    targetScore: options.targetScore,
+    playerCount: options.playerCount,
+  });
   const seconds = Number(options.turnSeconds);
   game._turnMs = (TURN_SECONDS_OPTIONS.includes(seconds) ? seconds : DEFAULT_TURN_SECONDS) * 1000;
   return game;
@@ -293,7 +312,9 @@ function dealRoundForGame(game) {
 }
 
 function placeBidForGame(game, seat, bid) {
-  return getEngine(game).placeBid(game, seat, bid);
+  const engine = getEngine(game);
+  if (!engine.placeBid) return { error: 'There is no bidding in this game' };
+  return engine.placeBid(game, seat, bid);
 }
 
 function chooseTrumpForGame(game, seat, suit) {
@@ -303,7 +324,17 @@ function chooseTrumpForGame(game, seat, suit) {
 }
 
 function playCardForGame(game, seat, cardId) {
-  return getEngine(game).playCard(game, seat, cardId);
+  const engine = getEngine(game);
+  if (!engine.playCard) return { error: 'Make your move with the buttons on the table' };
+  return engine.playCard(game, seat, cardId);
+}
+
+/** Games played through moves (Badam Satti, Cabo, Teen Do Paanch). */
+function applyActionForGame(game, seat, action) {
+  const engine = getEngine(game);
+  if (!engine.applyAction) return { error: 'That move isn\'t part of this game' };
+  if (!action || typeof action !== 'object') return { error: 'Unknown move' };
+  return engine.applyAction(game, seat, action);
 }
 
 function advanceAfterTrickPauseForGame(game) {
@@ -342,6 +373,8 @@ function pendingActors(game) {
  */
 function autoAct(game, actor, { timedOut = false } = {}) {
   const phases = getPhases(game);
+  // Move-based games: the AI makes the move (a timed-out player gets the AI's choice too).
+  if (getEngine(game).applyAction) return applyActionForGame(game, actor, botAction(game, actor));
   if (game.phase === phases.PASSING) return passCardsForGame(game, actor, botPass(game, actor));
   if (game.phase === phases.BIDDING) {
     let bid;
@@ -585,7 +618,7 @@ function scheduleBot(game) {
         broadcastState(game);
         handleActionResult(game, result);
       }
-    }, botDelay(game.phase));
+    }, botDelay(game, actor));
   }
 }
 
@@ -646,17 +679,20 @@ function maybeAllReady(game) {
 
 /** Same players, fresh match. `swapPartners` trades seats 1 and 2 so the teams change. */
 function startRematch(game, swapPartners) {
-  const order = swapPartners ? [0, 2, 1, 3] : [0, 1, 2, 3]; // new seat i ← old seat order[i]
+  const seats = game.players.map((_, s) => s);
+  // new seat i ← old seat order[i]; partners can only swap at a four-seat team table
+  const order = swapPartners && seats.length === 4 && !SOLO_GAMES.has(game.gameType) ? [0, 2, 1, 3] : seats;
   const fresh = createGameByType(game.roomId, game.gameType, {
     totalRounds: game.totalRounds,
     targetScore: game.targetScore,
+    playerCount: game.players.length,
     turnSeconds: turnMs(game) / 1000,
   });
   fresh._hostId = game._hostId;
   fresh._practice = game._practice;
   fresh.players = order.map((old) => (game.players[old] ? { ...game.players[old] } : null));
   fresh._seatUserIds = order.map((old) => seatUserId(game, old));
-  for (let seat = 0; seat < 4; seat++) {
+  for (let seat = 0; seat < fresh.players.length; seat++) {
     if (!fresh.players[seat]) fresh.players[seat] = makeBot(fresh, seat);
     if (fresh.players[seat].isBot) fresh.players[seat].id = `bot_${seat}`;
   }
@@ -677,6 +713,7 @@ function roomForSocket(socket) {
 }
 
 const reply = (cb, payload) => typeof cb === 'function' && cb(payload);
+const isSeat = (game, seat) => Number.isInteger(seat) && seat >= 0 && seat < game.players.length;
 
 // ─── Socket Events ────────────────────────────────────────────────────────────
 io.on('connection', (socket) => {
@@ -684,12 +721,12 @@ io.on('connection', (socket) => {
   trackPresence(socket);
 
   // ── Create Room ──────────────────────────────────────────────────────────
-  // practice: three AI players join and the game starts straight away.
-  socket.on('createRoom', ({ playerName, gameType, totalRounds, targetScore, avatar, turnSeconds, practice } = {}, cb) => {
+  // practice: AI players fill the other seats and the game starts straight away.
+  socket.on('createRoom', ({ playerName, gameType, totalRounds, targetScore, playerCount, avatar, turnSeconds, practice } = {}, cb) => {
     if (clients.has(socket.id)) vacateSeat(socket, { permanent: true });
     const roomId = makeRoomId();
     const selectedGameType = normalizeGameType(gameType);
-    const game   = createGameByType(roomId, selectedGameType, { totalRounds, targetScore, turnSeconds });
+    const game   = createGameByType(roomId, selectedGameType, { totalRounds, targetScore, playerCount, turnSeconds });
     rooms.set(roomId, game);
 
     const name   = sanitize(playerName) || 'Player';
@@ -701,7 +738,7 @@ io.on('connection', (socket) => {
 
     if (practice) {
       game._practice = true;
-      for (let s = 1; s < 4; s++) game.players[s] = makeBot(game, s);
+      for (let s = 1; s < game.players.length; s++) game.players[s] = makeBot(game, s);
     }
     reply(cb, { ok: true, roomId, seat: 0 });
     if (practice) startGame(game);
@@ -748,12 +785,12 @@ io.on('connection', (socket) => {
   });
 
   // ── Start Simulation (all bots) ──────────────────────────────────────────
-  socket.on('startSimulation', ({ gameType, totalRounds, targetScore } = {}, cb) => {
+  socket.on('startSimulation', ({ gameType, totalRounds, targetScore, playerCount } = {}, cb) => {
     if (clients.has(socket.id)) vacateSeat(socket, { permanent: true });
     const newId = makeRoomId();
-    const game = createGameByType(newId, normalizeGameType(gameType), { totalRounds, targetScore });
+    const game = createGameByType(newId, normalizeGameType(gameType), { totalRounds, targetScore, playerCount });
     rooms.set(newId, game);
-    for (let s = 0; s < 4; s++) game.players[s] = makeBot(game, s);
+    for (let s = 0; s < game.players.length; s++) game.players[s] = makeBot(game, s);
     clients.set(socket.id, { roomId: newId, seat: null, name: 'Spectator', isSpectator: true });
     socket.join(newId);
     reply(cb, { ok: true, roomId: newId });
@@ -766,7 +803,7 @@ io.on('connection', (socket) => {
     const { info, game } = roomForSocket(socket);
     if (!game || info.isSpectator) return reply(cb, { error: 'Not at a table' });
     if (game.phase !== getPhases(game).WAITING) return reply(cb, { error: 'Seats are locked once the game starts' });
-    if (!Number.isInteger(seat) || seat < 0 || seat > 3 || game.players[seat]) return reply(cb, { error: 'That seat is taken' });
+    if (!isSeat(game, seat) || game.players[seat]) return reply(cb, { error: 'That seat is taken' });
 
     game.players[seat] = game.players[info.seat];
     game.players[info.seat] = null;
@@ -781,7 +818,7 @@ io.on('connection', (socket) => {
     const { game } = roomForSocket(socket);
     if (!game || !isHost(socket, game)) return reply(cb, { error: 'Only the host can add AI players' });
     if (game.phase !== getPhases(game).WAITING) return reply(cb, { error: 'The game has already started' });
-    if (!Number.isInteger(seat) || seat < 0 || seat > 3 || game.players[seat]) return reply(cb, { error: 'That seat is taken' });
+    if (!isSeat(game, seat) || game.players[seat]) return reply(cb, { error: 'That seat is taken' });
     game.players[seat] = makeBot(game, seat);
     reply(cb, { ok: true });
     broadcastState(game);
@@ -791,7 +828,7 @@ io.on('connection', (socket) => {
     const { game } = roomForSocket(socket);
     if (!game || !isHost(socket, game)) return reply(cb, { error: 'Only the host can remove AI players' });
     if (game.phase !== getPhases(game).WAITING) return reply(cb, { error: 'The game has already started' });
-    if (!game.players[seat] || !game.players[seat].isBot) return reply(cb, { error: 'No AI player in that seat' });
+    if (!isSeat(game, seat) || !game.players[seat] || !game.players[seat].isBot) return reply(cb, { error: 'No AI player in that seat' });
     game.players[seat] = null;
     reply(cb, { ok: true });
     broadcastState(game);
@@ -801,7 +838,7 @@ io.on('connection', (socket) => {
     const { game } = roomForSocket(socket);
     if (!game || !isHost(socket, game)) return reply(cb, { error: 'Only the host can add AI players' });
     if (game.phase !== getPhases(game).WAITING) return reply(cb, { error: 'The game has already started' });
-    for (let s = 0; s < 4; s++) if (!game.players[s]) game.players[s] = makeBot(game, s);
+    for (let s = 0; s < game.players.length; s++) if (!game.players[s]) game.players[s] = makeBot(game, s);
     reply(cb, { ok: true });
     broadcastState(game);
   });
@@ -811,7 +848,7 @@ io.on('connection', (socket) => {
     if (!game) return reply(cb, { error: 'Not at a table' });
     if (!isHost(socket, game)) return reply(cb, { error: 'Only the host can start the game' });
     if (game.phase !== getPhases(game).WAITING) return reply(cb, { error: 'The game has already started' });
-    if (game.players.some(p => p === null)) return reply(cb, { error: 'Fill all four seats first (add AI players if you need to)' });
+    if (game.players.some(p => p === null)) return reply(cb, { error: 'Fill every seat first (add AI players if you need to)' });
     startGame(game);
     reply(cb, { ok: true });
     console.log(`[Room] Game started in ${game.roomId}`);
@@ -862,6 +899,19 @@ io.on('connection', (socket) => {
     }
     const playSeat = engine.playSeatFor ? engine.playSeatFor(game, info.seat) : info.seat;
     const result = playCardForGame(game, playSeat, cardId);
+    if (result.error) return reply(cb, result);
+    broadcastState(game);
+    reply(cb, { ok: true });
+    handleActionResult(game, result);
+  });
+
+  // ── A move in Badam Satti, Cabo or Teen Do Paanch ───────────────────────
+  // { type: 'play', cardId } | { type: 'pass' } | { type: 'discard', cardIds, take } |
+  // { type: 'cabo' } | { type: 'trump', suit } | { type: 'pull', cardId }
+  socket.on('gameAction', (action, cb) => {
+    const { info, game } = roomForSocket(socket);
+    if (!game || info.isSpectator) return reply(cb, { error: 'Not a player' });
+    const result = applyActionForGame(game, info.seat, action);
     if (result.error) return reply(cb, result);
     broadcastState(game);
     reply(cb, { ok: true });
@@ -920,6 +970,7 @@ io.on('connection', (socket) => {
         gameType: game.gameType,
         totalRounds: game.totalRounds,
         targetScore: game.targetScore,
+        playerCount: game.players.length,
         openSeats: game.players.filter((p) => p === null).length,
         at: Date.now(),
       };
@@ -943,7 +994,7 @@ io.on('connection', (socket) => {
     const { info, game } = roomForSocket(socket);
     if (!game) return reply(cb, { error: 'Not at a table' });
     if (!ALLOWED_REACTIONS.has(reaction)) return reply(cb, { error: 'Invalid reaction' });
-    const target = Number.isInteger(toSeat) && toSeat >= 0 && toSeat <= 3 && toSeat !== info.seat ? toSeat : null;
+    const target = isSeat(game, toSeat) && toSeat !== info.seat ? toSeat : null;
     io.to(info.roomId).emit('reactionEvent', {
       reaction,
       seat: info.isSpectator ? null : info.seat,

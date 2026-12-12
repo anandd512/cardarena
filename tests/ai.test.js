@@ -344,3 +344,101 @@ test('Bridge bidding: natural openings and a simple response', () => {
   // Partner opened 1NT; 11 points, balanced, no four-card major: straight to game.
   assert.equal(bridgeCall('Qs 7s 3s 9h 4h Kd Qd 5d 3d Ac 8c 4c 2c', ['1N', 'P']), '3N');
 });
+
+// ─── Badam Satti, Cabo, Teen Do Paanch ───────────────────────────────────────
+const badam = require('../server/badam');
+const cabo = require('../server/cabo');
+const teendopaanch = require('../server/teendopaanch');
+
+const QUICK = { samples: 16, minSamples: 16, budgetMs: Infinity, trumpSamples: 8, pullSamples: 12, callSamples: 80 };
+
+/** A whole match with the AI in every seat; every move must be legal. */
+function playMatch(engine, options, seed) {
+  const game = engine.createGame('T', options);
+  game.players = game.players.map((_, i) => ({ name: `P${i}` }));
+  let n = 0;
+  for (let deal = 0; deal < 40 && game.phase !== 'game_over'; deal++) {
+    engine.dealRound(game);
+    for (let guard = 0; guard < 2000 && !['round_end', 'game_over'].includes(game.phase); guard++) {
+      if (game.phase === 'trick_pause') {
+        engine.advanceAfterTrickPause(game);
+        continue;
+      }
+      const seat = game.currentSeat;
+      const action = ai.chooseAction(game, seat, { ...QUICK, seed: seed + n++ });
+      const res = engine.applyAction(game, seat, action);
+      assert.ok(!res.error, `${game.gameType}: ${JSON.stringify(action)} → ${res.error}`);
+    }
+    assert.ok(['round_end', 'game_over'].includes(game.phase), `${game.gameType} deal did not finish`);
+  }
+  assert.equal(game.phase, 'game_over');
+  return game;
+}
+
+test('AI plays whole matches of Badam Satti, Cabo and Teen Do Paanch without an illegal move', () => {
+  for (const n of [2, 4, 6]) playMatch(badam, { playerCount: n, totalRounds: 3 }, 600 + n);
+  for (const n of [3, 5]) playMatch(cabo, { playerCount: n, targetScore: 50 }, 700 + n);
+  playMatch(teendopaanch, { totalRounds: 3 }, 800);
+});
+
+test('Badam Satti: keeps the 7 that blocks the opponent until last', () => {
+  // Spades and diamonds are done, hearts are down to the 7. We hold the rest of the
+  // hearts and the 7 of clubs; the opponent holds the other twelve clubs. Playing the
+  // hearts first leaves them unable to move until we're out.
+  const g = badam.createGame('T', { playerCount: 2 });
+  g.players = [{ name: 'A' }, { name: 'B' }];
+  badam.dealRound(g);
+  const clubs = ['A', '2', '3', '4', '5', '6', '8', '9', '10', 'J', 'Q', 'K'].map((rank) => ({ rank, suit: 'clubs' }));
+  g.hands = [['8', '9', '10', 'J', 'Q', 'K'].map((rank) => ({ rank, suit: 'hearts' })).concat([{ rank: '7', suit: 'clubs' }]), clubs];
+  g.layout = { spades: { lo: 1, hi: 13 }, hearts: { lo: 1, hi: 7 }, diamonds: { lo: 1, hi: 13 }, clubs: null };
+  g.history = [{ seat: 1, type: 'play', card: { rank: '7', suit: 'hearts' } }];
+  g.currentSeat = 0;
+  assert.deepEqual(ai.chooseAction(g, 0, { ...QUICK, seed: 21 }), { type: 'play', cardId: '8_hearts' });
+});
+
+function caboTable(hands, discard) {
+  const g = cabo.createGame('T', { playerCount: hands.length });
+  g.players = g.players.map((_, i) => ({ name: `P${i}` }));
+  cabo.dealRound(g);
+  const used = new Set();
+  g.hands = hands.map((spec) => spec.trim().split(/\s+/).map((t) => {
+    const card = cabo.DECK.find((c) => `${c.rank}${{ spades: 's', hearts: 'h', diamonds: 'd', clubs: 'c', red: 'R', black: 'B' }[c.suit]}` === t);
+    used.add(`${card.rank}_${card.suit}`);
+    return { ...card };
+  }));
+  g.discard = { cards: [cabo.DECK.find((c) => `${c.rank}_${c.suit}` === discard)], kind: 'single', by: hands.length - 1 };
+  used.add(discard);
+  g.deck = cabo.DECK.filter((c) => !used.has(`${c.rank}_${c.suit}`)).map((c) => ({ ...c }));
+  g.buried = [];
+  g.currentSeat = 0;
+  return g;
+}
+
+test('Cabo: sheds the pair of kings and takes the ace from the pile', () => {
+  const g = caboTable(['Kh Ks 2c 3d 4s', 'Qh Qd 8c 9c 10c'], 'A_clubs');
+  const move = ai.chooseAction(g, 0, { ...QUICK, seed: 31 });
+  assert.equal(move.type, 'discard');
+  assert.deepEqual(move.cardIds.slice().sort(), ['K_hearts', 'K_spades']);
+  assert.equal(move.take, 'A_clubs');
+});
+
+test('Cabo: calls with a tiny hand, but not with 9 when an opponent is surely lower', () => {
+  const low = caboTable(['As JKR', 'Kh Qd 9c 8c', 'Ks Qs 9d 8d'], '5_hearts');
+  assert.deepEqual(ai.chooseAction(low, 0, { ...QUICK, seed: 32 }), { type: 'cabo' });
+  // Seat 1 has two cards, and everyone saw them take the joker and the ace of diamonds.
+  const risky = caboTable(['4s 5h', 'JKB Ad', 'Ks Qs 9d 8d'], '7_hearts');
+  risky.knownHeld[1] = ['JK_black', 'A_diamonds'];
+  assert.notEqual(ai.chooseAction(risky, 0, { ...QUICK, seed: 33 }).type, 'cabo');
+});
+
+test('Teen Do Paanch trump: calls the long, strong suit', () => {
+  const g = teendopaanch.createGame('T', {});
+  g.players = [{ name: 'A' }, { name: 'B' }, { name: 'C' }];
+  teendopaanch.dealRound(g);
+  const caller = g.currentSeat;
+  const mine = cards('As Ks Qs 10s 8h');
+  const others = teendopaanch.DECK.filter((c) => !mine.some((m) => m.rank === c.rank && m.suit === c.suit));
+  g.hands = [0, 1, 2].map((s) => (s === caller ? mine : others.splice(0, 5)));
+  g.stock = others;
+  assert.deepEqual(ai.chooseAction(g, caller, { ...QUICK, seed: 34 }), { type: 'trump', suit: 'spades' });
+});

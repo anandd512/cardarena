@@ -15,11 +15,13 @@
  *      doesn't hold ("couldn't follow and didn't dump the Queen, so they probably
  *      haven't got it"); deals that contradict that are made much less likely.
  *   3. For each card we could play, play every deal out to the end with sensible,
- *      game-specific play for all four seats; the last few tricks are searched exactly.
+ *      game-specific play for every seat; the last few tricks are searched exactly.
  *   4. Play the card with the best average result for us (or our team).
  *
  * Each game supplies a `rules` object (see ./games/*): legality, scoring, the playout
- * heuristics, and what bids reveal.
+ * heuristics, and what bids reveal. The number of seats comes from the game (four for
+ * most games, three for Teen Do Paanch), and a game with a short deck lists its cards
+ * in `rules.deck`.
  */
 
 const SUITS = ['clubs', 'diamonds', 'hearts', 'spades'];
@@ -141,7 +143,8 @@ function topOfSequence(card, hand, played, trick) {
 
 // ─── What a seat can legitimately know ───────────────────────────────────────
 function observe(game, seat, rules) {
-  const voids = [0, 0, 0, 0];
+  const n = game.hands.length;
+  const voids = new Array(n).fill(0);
   const played = new Set();
   const plays = []; // every card played this hand, in order: { seat, card }
   const tricks = (game.trickHistory || []).map((h) => h.trick);
@@ -154,9 +157,17 @@ function observe(game, seat, rules) {
       if (card.suit !== led) voids[s] |= SUIT_BIT[led];
     }
   }
+  // Cards a short deck doesn't use count as gone, so "is this the top card left?" works.
+  const absent = new Set();
+  if (rules.deck) {
+    const inDeck = new Set(rules.deck.map(cardId));
+    for (const c of DECK) if (!inDeck.has(cardId(c))) absent.add(cardId(c));
+  }
+  for (const id of absent) played.add(id);
   const viewer = rules.viewerOf ? rules.viewerOf(game, seat) : seat;
   const k = {
     gameType: game.gameType,
+    n,
     seat,
     viewer,
     hand: game.hands[seat].map((c) => ({ ...c })),
@@ -164,12 +175,13 @@ function observe(game, seat, rules) {
     pinned: {}, // seat → cards we know they hold (e.g. cards we passed them)
     counts: game.hands.map((h) => h.length), // hand sizes are public
     played,
+    absent,
     plays,
     voids,
     trick: (game.currentTrick || []).map((t) => ({ seat: t.seat, card: { ...t.card } })),
-    tricks: [...(game.tricks || [0, 0, 0, 0])],
+    tricks: [...(game.tricks || new Array(n).fill(0))],
     trickCount: (game.trickHistory || []).length,
-    bids: [...(game.bids || [null, null, null, null])],
+    bids: [...(game.bids || new Array(n).fill(null))],
     dealerSeat: game.dealerSeat ?? 0,
   };
   if (rules.observe) rules.observe(game, k);
@@ -181,7 +193,7 @@ function observe(game, seat, rules) {
 function sampleHidden(k, rules, rng) {
   const knownIds = new Set();
   for (const s of Object.keys(k.known)) for (const c of k.known[s]) knownIds.add(cardId(c));
-  const fill = [0, 1, 2, 3].filter((s) => !k.known[s]);
+  const fill = seatsOf(k.n).filter((s) => !k.known[s]);
   const pinned = {};
   for (const s of fill) {
     pinned[s] = (k.pinned[s] || []).filter((c) => !k.played.has(cardId(c)));
@@ -247,17 +259,20 @@ function dealOnce(k, rules, rng, fill, pinned, unknown) {
 }
 
 // ─── Simulation (a light-weight copy of the rules, for playouts) ─────────────
+const seatsOf = (n) => Array.from({ length: n }, (_, s) => s);
+
 function makeSim(k, rules, hidden, fields = null) {
-  const hands = [[], [], [], []];
-  for (let s = 0; s < 4; s++) {
+  const hands = seatsOf(k.n).map(() => []);
+  for (let s = 0; s < k.n; s++) {
     if (k.known[s]) hands[s] = k.known[s].slice();
     else if (hidden && hidden[s]) hands[s] = hidden[s].slice();
   }
   return {
     rules,
+    n: k.n,
     hands,
     trick: k.trick.slice(),
-    turn: k.trick.length ? (k.trick[k.trick.length - 1].seat + 1) % 4 : k.seat,
+    turn: k.trick.length ? (k.trick[k.trick.length - 1].seat + 1) % k.n : k.seat,
     played: new Set(k.played),
     voids: k.voids.slice(),
     tricks: k.tricks.slice(),
@@ -288,8 +303,8 @@ function simPlay(sim, seat, card) {
   if (R.afterPlay) R.afterPlay(sim, seat, card, led);
   sim.trick.push({ seat, card });
   sim.played.add(cardId(card));
-  if (sim.trick.length < 4) {
-    sim.turn = (seat + 1) % 4;
+  if (sim.trick.length < sim.n) {
+    sim.turn = (seat + 1) % sim.n;
     return;
   }
   const win = trickWinner(sim.trick, R.trump(sim));
@@ -298,9 +313,7 @@ function simPlay(sim, seat, card) {
   R.afterTrick(sim, win.seat, sim.trick);
   sim.trick = [];
   sim.turn = win.seat;
-  if (!sim.done && sim.hands[0].length === 0 && sim.hands[1].length === 0 && sim.hands[2].length === 0 && sim.hands[3].length === 0) {
-    sim.done = true;
-  }
+  if (!sim.done && cardsLeft(sim) === 0) sim.done = true;
 }
 
 function rollout(sim) {
@@ -315,7 +328,11 @@ function rollout(sim) {
   return sim;
 }
 
-const cardsLeft = (sim) => sim.hands[0].length + sim.hands[1].length + sim.hands[2].length + sim.hands[3].length;
+function cardsLeft(sim) {
+  let n = 0;
+  for (const h of sim.hands) n += h.length;
+  return n;
+}
 
 /** Distinct choices: drop cards interchangeable with a lower one already kept. */
 function distinctChoices(sim, seat, legal) {
@@ -370,7 +387,7 @@ function solve(sim, rootSeat, alpha = -Infinity, beta = Infinity) {
 }
 
 function seatUtilities(sim) {
-  return [0, 1, 2, 3].map((s) => sim.rules.utility(sim, s));
+  return seatsOf(sim.n).map((s) => sim.rules.utility(sim, s));
 }
 
 /** Plays a position to the end and returns the result for `seat`. */
@@ -392,17 +409,17 @@ function finish(sim, seat, solveAt) {
  * people make mistakes and sometimes hold back on purpose).
  */
 function readPlays(k, rules) {
-  k.unlikely = [new Map(), new Map(), new Map(), new Map()];
+  k.unlikely = seatsOf(k.n).map(() => new Map());
   if (!rules.readTrick || rules.reading === false) return;
-  const played = new Set();
-  const voids = [0, 0, 0, 0];
-  for (let start = 0; start < k.plays.length; start += 4) {
-    const trick = k.plays.slice(start, start + 4);
+  const played = new Set(k.absent || []);
+  const voids = new Array(k.n).fill(0);
+  for (let start = 0; start < k.plays.length; start += k.n) {
+    const trick = k.plays.slice(start, start + k.n);
     const led = trick[0].card.suit;
     for (let i = 0; i < trick.length; i++) {
       const { seat, card } = trick[i];
       if (seat !== k.viewer && seat !== k.seat && !k.known[seat]) {
-        const found = rules.readTrick({ k, seat, card, before: trick.slice(0, i), led, played, voids, trickNo: start / 4 });
+        const found = rules.readTrick({ k, seat, card, before: trick.slice(0, i), led, played, voids, trickNo: start / k.n });
         for (const { ids, weight } of found || []) {
           for (const id of ids) {
             if (played.has(id) || id === cardId(card)) continue;
@@ -504,6 +521,8 @@ module.exports = {
   distinctChoices,
   readPlays,
   idsAbove,
+  seatsOf,
+  cardsLeft,
   chooseCard,
   DEFAULTS,
 };

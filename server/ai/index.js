@@ -13,6 +13,9 @@ const GAMES = {
   spades: require('./games/spades'),
   hearts: require('./games/hearts'),
   bridge: require('./games/bridge'),
+  teendopaanch: require('./games/teendopaanch'),
+  badam: require('./games/badam'),
+  cabo: require('./games/cabo'),
 };
 
 function gameModule(game) {
@@ -34,9 +37,21 @@ function chooseBid(game, seat, opts = {}) {
   return mod.chooseBid(game, seat, opts);
 }
 
-/** Judgement trump suit. */
+/** Trump suit: Judgement (after the bidding) or Teen Do Paanch (from five cards). */
 function chooseTrump(game, seat, opts = {}) {
-  return GAMES.judgement.chooseTrump(game, seat, opts);
+  const mod = game.gameType === 'teendopaanch' ? GAMES.teendopaanch : GAMES.judgement;
+  return mod.chooseTrump(game, seat, opts);
+}
+
+/**
+ * The whole move, for games played through actions: Badam Satti ({ type: 'play' |
+ * 'pass' }), Cabo ({ type: 'discard', cardIds, take } | { type: 'cabo' }) and Teen Do
+ * Paanch ({ type: 'trump' | 'pull' | 'play' }).
+ */
+function chooseAction(game, seat, opts = {}) {
+  const mod = gameModule(game);
+  if (!mod.chooseAction) throw new Error(`${game.gameType} has no action AI`);
+  return mod.chooseAction(game, seat, opts);
 }
 
 /** Hearts: the three card ids to pass. */
@@ -49,6 +64,7 @@ module.exports = {
   chooseBid,
   chooseTrump,
   choosePass,
+  chooseAction,
   cardId: core.cardId,
   makeRng: core.makeRng,
   core,

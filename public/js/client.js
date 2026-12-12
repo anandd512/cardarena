@@ -17,6 +17,8 @@ let selectedAvatar = 'strategist';
 let selectedTurnSeconds = 30;
 let passSelection = [];        // Hearts: the card ids picked to pass (up to 3)
 let passSent = false;
+let caboSelection = [];        // Cabo: card ids picked to discard
+let pullPick = null;           // Teen Do Paanch: the card picked to give in a pull
 let lastTrick = null;          // { round, cards: [{seat, card}], winner }
 let liftedCardId = null;       // touch: first tap lifts a card, second tap plays it
 let warnedDeadline = null;     // so the 5-second warning fires once per turn
@@ -40,11 +42,22 @@ const AVATARS = {
 };
 const DEFAULT_AVATAR = 'strategist';
 
-const GAME_NAMES = { judgement: 'Judgement', dehla: 'Dehla Pakad', spades: 'Spades', hearts: 'Hearts', bridge: 'Bridge' };
-const GAME_ICONS = { judgement: '⚖️', dehla: '🔟', spades: '♠️', hearts: '♥️', bridge: '🌉' };
-const CENTER_MARKS = { judgement: '⚖', dehla: '10', spades: '♠', hearts: '♥', bridge: 'NT' };
-const SOLO_GAMES = new Set(['hearts']); // every player for themselves, no partners
+const GAME_NAMES = {
+  judgement: 'Judgement', dehla: 'Dehla Pakad', spades: 'Spades', hearts: 'Hearts', bridge: 'Bridge',
+  badam: 'Badam Satti', cabo: 'Cabo', teendopaanch: 'Teen Do Paanch',
+};
+const GAME_ICONS = { judgement: '⚖️', dehla: '🔟', spades: '♠️', hearts: '♥️', bridge: '🌉', badam: '7️⃣', cabo: '🃏', teendopaanch: '🎯' };
+const CENTER_MARKS = { judgement: '⚖', dehla: '10', spades: '♠', hearts: '♥', bridge: 'NT', teendopaanch: '3·2·5' };
+// Every player for themselves, no partners.
+const SOLO_GAMES = new Set(['hearts', 'badam', 'cabo', 'teendopaanch']);
 const isSolo = (gameType) => SOLO_GAMES.has(gameType);
+// Solo games where the highest score wins (the rest: lowest wins).
+const HIGH_WINS = new Set(['teendopaanch']);
+// Games without tricks: the middle of the table shows a layout or the piles instead.
+const BOARD_GAMES = new Set(['badam', 'cabo']);
+/** How many may play: a fixed number, or a choice. */
+const PLAYER_COUNTS = { badam: [2, 3, 4, 5, 6], cabo: [2, 3, 4, 5, 6], teendopaanch: [3] };
+const DEFAULT_PLAYERS = { badam: 4, cabo: 4, teendopaanch: 3 };
 
 /** Match length choices per game: rounds, a target score, or a number of deals. */
 const MATCH_LENGTHS = {
@@ -53,21 +66,28 @@ const MATCH_LENGTHS = {
   spades: { key: 'targetScore', def: 300, options: [[200, 'Quick · 200'], [300, 'Standard · 300'], [500, 'Long · 500']] },
   hearts: { key: 'targetScore', def: 100, options: [[50, 'Quick · 50'], [100, 'Standard · 100']] },
   bridge: { key: 'totalRounds', def: 8, options: [[4, 'Quick · 4'], [8, 'Standard · 8'], [12, 'Long · 12']] },
+  badam: { key: 'totalRounds', def: 5, options: [[3, 'Quick · 3'], [5, 'Standard · 5'], [7, 'Long · 7']] },
+  cabo: { key: 'targetScore', def: 100, options: [[50, 'Quick · 50'], [100, 'Standard · 100'], [200, 'Long · 200']] },
+  teendopaanch: { key: 'totalRounds', def: 6, options: [[3, 'Quick · 3'], [6, 'Standard · 6'], [9, 'Long · 9']] },
 };
 
 /** "7 rounds", "to 300 points", "8 deals" from a room or game state. */
 function matchLengthText(gameType, info) {
-  if (gameType === 'spades' || gameType === 'hearts') return `to ${info.targetScore} points`;
-  if (gameType === 'bridge') return plural(info.totalRounds, 'deal');
+  const players = PLAYER_COUNTS[gameType] && info.playerCount ? `${info.playerCount} players · ` : '';
+  if (MATCH_LENGTHS[gameType] && MATCH_LENGTHS[gameType].key === 'targetScore') return `${players}to ${info.targetScore} points`;
+  if (['bridge', 'badam', 'teendopaanch'].includes(gameType)) return `${players}${plural(info.totalRounds, 'deal')}`;
   return plural(info.totalRounds, 'round');
 }
 
 /** "Round", "Hand" or "Deal": what one deal of the cards is called in this game. */
 function roundWord(gameType) {
-  if (gameType === 'bridge') return 'Deal';
+  if (['bridge', 'badam', 'cabo', 'teendopaanch'].includes(gameType)) return 'Deal';
   if (gameType === 'spades' || gameType === 'hearts') return 'Hand';
   return 'Round';
 }
+
+/** Games played for a fixed number of deals (so "Deal 2 of 5"). */
+const countedRounds = (gameType) => ['judgement', 'dehla', 'bridge', 'badam', 'teendopaanch'].includes(gameType);
 
 // Bridge calls: '1S', '3N', 'P', 'X', 'XX'.
 const STRAINS = ['C', 'D', 'H', 'S', 'N'];
@@ -199,6 +219,54 @@ const RULES = {
       'Out of time? Your call becomes Pass, and a card is played for you.',
     ],
   },
+  badam: {
+    summary: 'Sevens, for 2 to 6 players. Build the four suits out from their 7s, and be the first to get rid of your cards.',
+    goal: 'Have the fewest penalty points after the agreed number of deals.',
+    steps: [
+      'The whole deck is dealt out (some players may have one card more).',
+      'Whoever holds the <strong>7 of Hearts</strong> starts by playing it.',
+      'On your turn, play one card that fits: <strong>any 7</strong> (which opens that suit), or the <strong>next card up or down</strong> from a suit already open: 8, 9, 10, J, Q, K going up and 6, 5, 4, 3, 2, A going down.',
+      'If you can play, you must. If nothing fits, you pass.',
+      'The deal ends as soon as someone plays their last card.',
+    ],
+    winning: 'Everyone else scores the cards left in their hand: A = 1, 2–10 at face value, J = 11, Q = 12, K = 13. Lowest total after the last deal wins.',
+    details: [
+      'Holding a card other players need (a 7, or the next card in a row) slows them down, but don\'t get stuck with it at the end.',
+      'Out of time? A card is played (or a pass made) for you.',
+    ],
+  },
+  cabo: {
+    summary: 'For 2 to 6 players. Get your hand as low as you can by shedding cards, then call Cabo when you think you\'re lowest.',
+    goal: 'Have the lowest score when someone reaches the target (100 points in a standard game).',
+    steps: [
+      'Everyone gets 5 cards. The deck has two jokers. Cards count: A = 1, 2–10 face value, J, Q, K = 10, jokers 0.',
+      '<strong>Your turn: discard, then draw.</strong> Discard one card, a <strong>set</strong> (two or more of the same rank), or a <strong>run</strong> (three or more in a row in one suit; A is low). Jokers are wild in sets and runs.',
+      'Then draw one card: the top of the deck, or one of the cards the previous player just discarded (any card of a set, an end card of a run).',
+      '<strong>Call Cabo!</strong> Instead of playing, call when your hand totals <strong>9 or less</strong>. Everyone shows their hand.',
+    ],
+    winning: 'If every other hand is higher, you score 0 and everyone else scores their hand. If anyone ties or beats you, you score your hand plus 30, the lowest other hand scores 0, and the rest score their hands.',
+    details: [
+      'Taking from the discard shows everyone that card, and the AI players remember it.',
+      'When the deck runs out, the older discards are shuffled into a new deck.',
+      'Out of time? A move is made for you.',
+    ],
+  },
+  teendopaanch: {
+    summary: 'Three players, ten cards each, and a target for everyone: 5, 3 or 2 tricks. Beat yours and you get to pull good cards from whoever fell short.',
+    goal: 'Have the highest total (tricks over your targets) after the agreed number of deals.',
+    steps: [
+      'The deck has 30 cards: 7 to A in spades and hearts, 8 to A in clubs and diamonds.',
+      '<strong>Targets.</strong> The player after the dealer needs <strong>5</strong> tricks, the next player <strong>3</strong>, and the dealer <strong>2</strong>. These move round with the deal.',
+      '<strong>Trump.</strong> Everyone gets five cards; the player who needs 5 looks at theirs and calls trump. Then five more cards each.',
+      '<strong>Pulls.</strong> From the second deal, for every trick a player beat their target by, they pull from a player who fell short: they hand over any card, and get back the other player\'s <strong>highest card of that suit</strong> (which may be the same card).',
+      '<strong>Play.</strong> The trump caller leads. Follow suit if you can; if not, play anything. Highest trump wins, otherwise the highest card of the suit led.',
+    ],
+    winning: 'Each deal adds tricks taken minus your target (so 6 tricks against a target of 5 is +1). Highest total after the last deal wins.',
+    details: [
+      'Three, six or nine deals, so everyone deals the same number of times.',
+      'Out of time? A trump, pull or card is chosen for you.',
+    ],
+  },
 };
 
 // ─── DOM helpers ────────────────────────────────────────────────────────────
@@ -245,6 +313,7 @@ function suitHTML(suit, withName = false) {
 }
 
 function cardName(card) {
+  if (card.rank === 'JK') return `${card.suit === 'red' ? 'Red' : 'Black'} Joker`;
   return `${RANK_NAMES[card.rank] || card.rank} of ${SUIT_NAMES[card.suit]}`;
 }
 
@@ -613,9 +682,9 @@ function lengthValue(game = selectedGame) {
   return selectedLength[game] ?? MATCH_LENGTHS[game].def;
 }
 
-/** { totalRounds } or { targetScore }, whichever this game uses. */
+/** { totalRounds } or { targetScore }, whichever this game uses, and the player count. */
 function lengthPayload() {
-  return { [MATCH_LENGTHS[selectedGame].key]: lengthValue() };
+  return { [MATCH_LENGTHS[selectedGame].key]: lengthValue(), playerCount: playersValue() };
 }
 
 function updateLengthHelp() {
@@ -626,8 +695,30 @@ function updateLengthHelp() {
     spades: `First team to ${n} points wins. Every 10 overtricks (bags) cost 100.`,
     hearts: `The game ends when someone reaches ${n} points. Lowest score wins.`,
     bridge: `${n} deals, scored like duplicate. The partnership with the most points wins.`,
+    badam: `${n} deals. Cards left in your hand count against you; lowest total wins.`,
+    cabo: `The game ends when someone reaches ${n} points. Lowest score wins.`,
+    teendopaanch: `${n} deals, so everyone deals equally. Highest total over target wins.`,
   };
   byId('lengthHelp').textContent = help[selectedGame];
+}
+
+const selectedPlayers = {}; // game → chosen number of players
+
+function playersValue(game = selectedGame) {
+  return selectedPlayers[game] ?? DEFAULT_PLAYERS[game] ?? 4;
+}
+
+/** The player-count choice, for games that offer one. */
+function renderPlayerPicker() {
+  const counts = PLAYER_COUNTS[selectedGame];
+  const row = byId('playersRow');
+  row.classList.toggle('hidden', !counts || counts.length < 2);
+  if (!counts || counts.length < 2) return;
+  const current = playersValue();
+  byId('playerPicker').innerHTML = counts.map((n) => {
+    const on = n === current;
+    return `<button type="button" role="radio" aria-checked="${on}" data-value="${n}"${on ? ' class="selected"' : ''}>${n}</button>`;
+  }).join('');
 }
 
 function renderLengthPicker() {
@@ -642,6 +733,7 @@ function renderLengthPicker() {
 }
 
 segmented('lengthPicker', (v) => { selectedLength[selectedGame] = Number(v); updateLengthHelp(); });
+segmented('playerPicker', (v) => { selectedPlayers[selectedGame] = Number(v); });
 segmented('timerPicker', (v) => { selectedTurnSeconds = Number(v); });
 
 for (const option of document.querySelectorAll('.game-option')) {
@@ -654,10 +746,12 @@ for (const option of document.querySelectorAll('.game-option')) {
     }
     byId('btnHowToPlay').textContent = `How to play ${GAME_NAMES[selectedGame]}`;
     renderLengthPicker();
+    renderPlayerPicker();
   });
 }
 byId('btnHowToPlay').addEventListener('click', () => openRules(selectedGame));
 renderLengthPicker();
+renderPlayerPicker();
 
 byId('btnCreate').addEventListener('click', () => {
   const playerName = readName('playerName', 'nameError');
@@ -857,14 +951,33 @@ byId('btnLeaveGame').addEventListener('click', () => leaveTable({ confirmFirst: 
 byId('m-btnLeaveGame').addEventListener('click', () => leaveTable({ confirmFirst: true }));
 
 // ═══════════════════════════════════════════════════════════ TABLE LOBBY
-function visualDir(seat) {
-  const ref = mySeat !== null ? mySeat : 0;
-  return SEAT_LABELS[(seat - ref + 4) % 4];
+// Where each seat sits around the table, counting clockwise from you (at the bottom).
+const LAYOUTS = {
+  2: ['South', 'North'],
+  3: ['South', 'West', 'East'],
+  4: ['South', 'West', 'North', 'East'],
+  5: ['South', 'West', 'NorthWest', 'NorthEast', 'East'],
+  6: ['South', 'West', 'NorthWest', 'North', 'NorthEast', 'East'],
+};
+const ALL_DIRS = ['South', 'West', 'NorthWest', 'North', 'NorthEast', 'East'];
+
+function tableSize() {
+  return lastState && lastState.players ? lastState.players.length : 4;
 }
 
-function seatAtDir(dir) {
+function visualDir(seat) {
+  const n = tableSize();
   const ref = mySeat !== null ? mySeat : 0;
-  return (ref + SEAT_LABELS.indexOf(dir)) % 4;
+  return LAYOUTS[n][(seat - ref + n) % n];
+}
+
+/** The seat shown at `dir`, or null if nobody sits there at this table. */
+function seatAtDir(dir) {
+  const n = tableSize();
+  const i = LAYOUTS[n].indexOf(dir);
+  if (i === -1) return null;
+  const ref = mySeat !== null ? mySeat : 0;
+  return (ref + i) % n;
 }
 
 function myTeam() {
@@ -893,7 +1006,7 @@ function renderWaitingRoom(state) {
   const game = GAME_NAMES[state.gameType];
 
   byId('tlTitle').textContent = iAmHost ? 'Your table' : `${host ? host.name : 'The'}'s table`;
-  byId('tlMeta').textContent = `${game} · ${matchLengthText(state.gameType, state)} · ${state.turnSeconds}s turns`;
+  byId('tlMeta').textContent = `${game} · ${matchLengthText(state.gameType, { ...state, playerCount: state.players.length })} · ${state.turnSeconds}s turns`;
   byId('waitingCenterIcon').textContent = GAME_ICONS[state.gameType];
   byId('displayRoomCode').textContent = myRoomId;
   byId('inviteLink').value = inviteURL();
@@ -902,8 +1015,14 @@ function renderWaitingRoom(state) {
   byId('inviteCard').classList.toggle('hidden', open === 0 && !iAmHost);
 
   const solo = isSolo(state.gameType);
+  byId('waitingRoom').querySelector('.seat-table').dataset.size = String(state.players.length);
   for (const tile of document.querySelectorAll('.seat-tile')) {
     const seat = seatAtDir(tile.dataset.pos);
+    if (seat === null) {
+      tile.className = `seat-tile seat-pos-${tile.dataset.pos.toLowerCase()} hidden`;
+      tile.innerHTML = '';
+      continue;
+    }
     const p = state.players[seat];
     const sameTeam = solo ? seat === mySeat : seat % 2 === myTeam();
     tile.className = `seat-tile seat-pos-${tile.dataset.pos.toLowerCase()} ${sameTeam ? 'team-mine' : 'team-theirs'}${p ? '' : ' empty'}`;
@@ -933,7 +1052,7 @@ function renderWaitingRoom(state) {
 
   const partner = mySeat !== null ? state.players[(mySeat + 2) % 4] : null;
   byId('teamNote').textContent = solo
-    ? 'No partners in Hearts: every player for themselves.'
+    ? `No partners in ${game}: every player for themselves.`
     : mySeat === null
     ? 'Partners sit opposite each other.'
     : partner ? `${partner.name} is your partner (opposite you).` : 'Whoever sits opposite you is your partner.';
@@ -1204,7 +1323,7 @@ function actorOf(state) {
 function isPending(state, seat) {
   if (seat === null || seat === undefined) return false;
   if (state.phase === 'passing') return !(state.passedSeats || []).includes(seat);
-  return actorOf(state) === seat && ['bidding', 'playing', 'trump_selection'].includes(state.phase);
+  return actorOf(state) === seat && ['bidding', 'playing', 'trump_selection', 'pulling'].includes(state.phase);
 }
 
 const isMyAction = (state) => mySeat !== null && isPending(state, mySeat);
@@ -1212,7 +1331,7 @@ const isMyAction = (state) => mySeat !== null && isPending(state, mySeat);
 function seatName(state, seat) {
   if (seat === mySeat) return 'You';
   const p = state.players[seat];
-  return p ? p.name : SEAT_LABELS[seat];
+  return p ? p.name : `Player ${seat + 1}`;
 }
 
 function bidText(state, bid) {
@@ -1224,7 +1343,9 @@ function handleTransitions(prev, next) {
   if (newRound) {
     passSelection = [];
     passSent = false;
-    if (['bidding', 'playing', 'passing'].includes(next.phase)) {
+    caboSelection = [];
+    pullPick = null;
+    if (['bidding', 'playing', 'passing', 'trump_selection'].includes(next.phase)) {
       playSfx('start');
       triggerDealAnimation();
       lastTrick = null;
@@ -1242,7 +1363,7 @@ function handleTransitions(prev, next) {
   }
 
   // Capture each completed trick for "Last trick"
-  if (next.phase === 'trick_pause' && next.currentTrick && next.currentTrick.length === 4) {
+  if (next.phase === 'trick_pause' && next.currentTrick && next.currentTrick.length === next.players.length) {
     lastTrick = { round: next.roundNumber, cards: next.currentTrick.map((t) => ({ ...t })), winner: next.lastTrickWinner };
     if (prev.phase !== 'trick_pause') {
       playSfx('trickWin');
@@ -1253,7 +1374,7 @@ function handleTransitions(prev, next) {
 
   // Bid announcements (Judgement, Spades)
   if (next.bids && prev.bids && !newRound) {
-    for (let seat = 0; seat < 4; seat++) {
+    for (let seat = 0; seat < next.players.length; seat++) {
       if ((prev.bids[seat] === null || prev.bids[seat] === undefined) && next.bids[seat] !== null && next.bids[seat] !== undefined) {
         const who = seat === mySeat ? 'You bid' : `${escapeHTML(next.players[seat].name)} bids`;
         showBanner(`${who} <strong>${bidText(next, next.bids[seat])}</strong>`, 1400);
@@ -1303,6 +1424,8 @@ function handleTransitions(prev, next) {
     }
   }
 
+  if (!newRound) announceMoves(prev, next);
+
   if (prev.phase !== 'round_end' && next.phase === 'round_end') playSfx('roundOver');
 
   // Your turn: chime + vibration
@@ -1312,10 +1435,230 @@ function handleTransitions(prev, next) {
     playSfx('yourTurn');
     vibrate(35);
   }
-  if (!myTurnNow) liftedCardId = null;
+  if (!myTurnNow) {
+    liftedCardId = null;
+    caboSelection = [];
+    pullPick = null;
+  }
 }
 
-/// ─── Table rendering ────────────────────────────────────────────────────────
+// ─── Badam Satti, Cabo, Teen Do Paanch ──────────────────────────────────────
+const SUITS_ORDER = ['spades', 'hearts', 'diamonds', 'clubs'];
+const BADAM_ORD = { A: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 10, J: 11, Q: 12, K: 13 };
+const BADAM_RANK = Object.fromEntries(Object.entries(BADAM_ORD).map(([r, v]) => [v, r]));
+const caboPoints = (c) => (c.rank === 'JK' ? 0 : Math.min(10, BADAM_ORD[c.rank]));
+
+/** Sends a move (Badam Satti, Cabo, Teen Do Paanch). */
+function sendAction(action) {
+  socket.emit('gameAction', action, (res) => res && res.error && showToast(res.error));
+}
+
+/** Teen Do Paanch: is it my turn to hand over a card? */
+function choosingPull(state) {
+  return state.gameType === 'teendopaanch' && state.phase === 'pulling' && isMyAction(state);
+}
+
+/** Cabo: what the selected cards make as a discard (mirrors the server's rules). */
+function caboCombo(cards) {
+  if (!cards.length) return null;
+  if (cards.length === 1) return { kind: 'single' };
+  const naturals = cards.filter((c) => c.rank !== 'JK');
+  const jokers = cards.length - naturals.length;
+  if (naturals.every((c) => c.rank === (naturals[0] || {}).rank)) return { kind: 'set' };
+  if (cards.length < 3 || !naturals.every((c) => c.suit === naturals[0].suit)) return null;
+  const vals = naturals.map((c) => BADAM_ORD[c.rank]).sort((a, b) => a - b);
+  for (let i = 1; i < vals.length; i++) if (vals[i] === vals[i - 1]) return null;
+  return vals[vals.length - 1] - vals[0] + 1 - vals.length <= jokers ? { kind: 'run' } : null;
+}
+
+function caboSelected(state) {
+  const hand = (state.hands[mySeat] || []).filter((c) => !c.hidden);
+  return caboSelection.map((id) => hand.find((c) => `${c.rank}_${c.suit}` === id)).filter(Boolean);
+}
+
+/** A small face-up card for the board and the piles. */
+function miniCardHTML(card, { cls = '', attrs = '' } = {}) {
+  if (card.rank === 'JK') return `<span class="mini-card joker ${cls}" ${attrs}>🃏</span>`;
+  const red = RED_SUITS.has(card.suit);
+  return `<span class="mini-card ${red ? 'red' : 'black'} ${cls}" ${attrs}><b>${card.rank}</b>${SUIT_SYMBOLS[card.suit]}</span>`;
+}
+
+function renderCenterBoard(state) {
+  const el = $('centerBoard');
+  if (!el) return;
+  const show = BOARD_GAMES.has(state.gameType) && ['playing', 'round_end', 'game_over'].includes(state.phase);
+  el.classList.toggle('hidden', !show);
+  // Announcements move up out of the way of the layout and the piles.
+  $('feltTable').classList.toggle('board-mode', BOARD_GAMES.has(state.gameType));
+  if (!show) return;
+  if (state.gameType === 'badam') el.innerHTML = badamBoardHTML(state);
+  else el.innerHTML = caboBoardHTML(state);
+  el.dataset.game = state.gameType;
+}
+
+/** The sevens layout: one row per suit, A to K, played cards face up. */
+function badamBoardHTML(state) {
+  const layout = state.layout || {};
+  const mine = new Set(isMyAction(state) ? state.legalCards || [] : []);
+  const rows = SUITS_ORDER.map((suit) => {
+    const row = layout[suit];
+    const cells = [];
+    for (let v = 1; v <= 13; v++) {
+      const id = `${BADAM_RANK[v]}_${suit}`;
+      const down = row && v >= row.lo && v <= row.hi;
+      const next = row ? v === row.lo - 1 || v === row.hi + 1 : v === 7;
+      if (down) cells.push(miniCardHTML({ rank: BADAM_RANK[v], suit }, { cls: v === 7 ? 'seven' : '' }));
+      else cells.push(`<span class="slot${next ? ' open' : ''}${mine.has(id) ? ' yours' : ''}" title="${next ? 'Can be played next' : ''}">${BADAM_RANK[v]}</span>`);
+    }
+    return `<div class="bd-row${row ? '' : ' closed'}"><span class="bd-suit">${suitHTML(suit)}</span>${cells.join('')}</div>`;
+  }).join('');
+  return `<div class="badam-board">${rows}</div>`;
+}
+
+/** Cabo: the deck and the last discard (the cards the next player may take). */
+function caboBoardHTML(state) {
+  const myTurn = state.phase === 'playing' && isMyAction(state);
+  const selected = myTurn ? caboSelected(state) : [];
+  const ready = myTurn && Boolean(caboCombo(selected)) && selected.length < (state.hands[mySeat] || []).length;
+  const d = state.discard;
+  const takeable = new Set(d ? d.takeable : []);
+  const pile = d ? d.cards.map((c) => {
+    const id = `${c.rank}_${c.suit}`;
+    const can = ready && takeable.has(id);
+    return miniCardHTML(c, { cls: `${takeable.has(id) ? 'takeable' : 'buried'}${can ? ' can-take' : ''}`, attrs: can ? `role="button" tabindex="0" data-take="${id}" aria-label="Take ${escapeHTML(cardName(c))}"` : '' });
+  }).join('') : '';
+  const by = d && d.by !== null && d.by !== undefined ? `${escapeHTML(seatName(state, d.by))} discarded` : 'Face up';
+  const deckAttrs = ready && state.deckCount > 0 ? 'role="button" tabindex="0" data-take="deck" aria-label="Draw from the deck"' : '';
+  return `
+    <div class="cabo-board">
+      <div class="cb-pile">
+        <div class="cb-deck${ready && state.deckCount > 0 ? ' can-take' : ''}" ${deckAttrs}><span class="cb-back"></span><span class="cb-count">${state.deckCount}</span></div>
+        <span class="cb-label">Deck</span>
+      </div>
+      <div class="cb-pile">
+        <div class="cb-discard">${pile}</div>
+        <span class="cb-label">${by}${d && d.kind === 'run' ? ' · take an end' : ''}</span>
+      </div>
+    </div>`;
+}
+
+function takeFromBoard(take) {
+  const state = lastState;
+  if (!state || state.gameType !== 'cabo' || !isMyAction(state)) return;
+  const selected = caboSelected(state);
+  if (!caboCombo(selected)) {
+    showToast('First pick the cards to discard from your hand.');
+    return;
+  }
+  const cardIds = caboSelection.slice();
+  caboSelection = [];
+  playSfx('cardSelf');
+  sendAction({ type: 'discard', cardIds, take });
+}
+
+for (const boardId of ['centerBoard', 'm-centerBoard']) {
+  const board = byId(boardId);
+  board.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-take]');
+    if (t) takeFromBoard(t.dataset.take);
+  });
+  board.addEventListener('keydown', (e) => {
+    const t = e.target.closest('[data-take]');
+    if (t && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      takeFromBoard(t.dataset.take);
+    }
+  });
+}
+
+/** The strip under the turn line: Badam Satti's Pass, Cabo's call and discard guide. */
+function renderGameBar(state) {
+  const bar = $('gameBar');
+  if (!bar) return;
+  let html = '';
+  if (state.gameType === 'badam' && state.canPass) {
+    html = '<span>No card in your hand fits the layout.</span><button type="button" class="btn btn-primary btn-sm" data-bar="pass">Pass</button>';
+  } else if (state.gameType === 'cabo' && state.phase === 'playing' && isMyAction(state)) {
+    const selected = caboSelected(state);
+    const combo = caboCombo(selected);
+    const pts = selected.reduce((a, c) => a + caboPoints(c), 0);
+    let guide;
+    if (!selected.length) guide = 'Pick cards to discard: one card, a set, or a run of 3+ in a suit.';
+    else if (!combo) guide = 'Those cards don\'t go together. A set is one rank; a run is 3+ in a row in one suit.';
+    else if (selected.length === (state.hands[mySeat] || []).length) guide = 'Keep at least one card.';
+    else guide = `${combo.kind === 'single' ? 'One card' : combo.kind === 'set' ? `A set of ${selected.length}` : `A run of ${selected.length}`} (−${pts}). Now draw: tap the deck, or a highlighted discard.`;
+    html = `<span class="gb-total">Hand <strong>${state.myTotal}</strong></span><span class="gb-guide">${guide}</span>
+      <button type="button" class="btn btn-primary btn-sm cabo-call" data-bar="cabo"${state.canCabo ? '' : ` disabled title="You can call with ${state.callLimit} or less"`}>Cabo!</button>`;
+  }
+  const key = `${state.gameType}|${html}`;
+  bar.classList.toggle('hidden', !html);
+  if (bar.dataset.key === key) return;
+  bar.dataset.key = key;
+  bar.innerHTML = html;
+}
+
+for (const barId of ['gameBar', 'm-gameBar']) {
+  byId(barId).addEventListener('click', (e) => {
+    const b = e.target.closest('[data-bar]');
+    if (!b || b.disabled) return;
+    if (b.dataset.bar === 'pass') sendAction({ type: 'pass' });
+    if (b.dataset.bar === 'cabo') {
+      caboSelection = [];
+      sendAction({ type: 'cabo' });
+    }
+  });
+}
+
+function pullSheetHTML(state) {
+  const p = state.pull;
+  const hand = (state.hands[mySeat] || []).filter((c) => !c.hidden);
+  const pick = pullPick ? hand.find((c) => `${c.rank}_${c.suit}` === pullPick) : null;
+  const mine = Object.entries(state.owedCounts || {}).filter(([k]) => Number(k.split('>')[0]) === mySeat).reduce((a, [, n]) => a + n, 0);
+  return `
+    <div class="as-head"><h3 id="actionTitle">Pull a card</h3><span class="as-secs" data-secs></span></div>
+    <p class="as-context">You beat your target last deal: ${plural(mine, 'pull')} left from <strong>${escapeHTML(seatName(state, p.to))}</strong>.</p>
+    <p class="as-help">Tap a card in your hand to give. ${escapeHTML(seatName(state, p.to))} must give back their highest card of that suit (maybe your own card, if they have nothing higher). Low cards in a suit where they're likely strong, especially trump, bring back the most.</p>
+    <div class="pass-actions"><button type="button" class="btn btn-primary" data-pull-confirm${pick ? '' : ' disabled'}>${pick ? `Give ${cardShortHTML(pullPick)}` : 'Pick a card'}</button></div>
+    <div class="as-timer"><span data-timer-fill></span></div>`;
+}
+
+/** Banners for moves that don't show up as a trick: Badam plays, Cabo turns, pulls. */
+function announceMoves(prev, next) {
+  if (next.gameType === 'badam') {
+    const before = (prev.history || []).length;
+    const moves = next.history || [];
+    const m = moves[moves.length - 1];
+    if (m && (moves.length > before || (prev.lastMove && JSON.stringify(prev.lastMove) !== JSON.stringify(m)))) {
+      if (m.seat !== mySeat) playSfx('cardOther');
+      if (m.type === 'pass') showBanner(`${escapeHTML(seatName(next, m.seat))} ${m.seat === mySeat ? 'pass' : 'passes'}`, 1100);
+    }
+  }
+  if (next.gameType === 'cabo' && next.lastMove && JSON.stringify(next.lastMove) !== JSON.stringify(prev.lastMove) && next.lastMove.type === 'discard') {
+    const m = next.lastMove;
+    const who = escapeHTML(seatName(next, m.seat));
+    const took = m.took === 'deck' ? (m.drew ? `drew ${miniCardHTML(m.drew)}` : 'drew from the deck') : `took ${miniCardHTML(m.took)}`;
+    if (m.seat !== mySeat) playSfx('cardOther');
+    showBanner(`${who} ${m.seat === mySeat ? 'discarded' : 'discards'} ${m.discarded.map((c) => miniCardHTML(c)).join('')}<br><small>and ${took}</small>`, 1800);
+  }
+  if (next.gameType === 'cabo' && prev.phase === 'playing' && next.phase !== 'playing' && next.lastRoundSummary) {
+    const c = next.lastRoundSummary.caller;
+    showBanner(`${escapeHTML(seatName(next, c))} ${c === mySeat ? 'call' : 'calls'} <strong>Cabo!</strong>`, 1600);
+  }
+  if (next.gameType === 'teendopaanch') {
+    if (prev.phase === 'trump_selection' && next.trumpSuit && !prev.trumpSuit) {
+      showBanner(`${escapeHTML(seatName(next, next.trumpCallerSeat))} ${next.trumpCallerSeat === mySeat ? 'call' : 'calls'} ${suitHTML(next.trumpSuit, true)}`, 2200);
+    }
+    const log = next.pullLog || [];
+    if (log.length > (prev.pullLog || []).length) {
+      const p = log[log.length - 1];
+      if (p.gave && p.from === mySeat) showBanner(`You gave ${escapeHTML(seatName(next, p.to))} ${miniCardHTML(p.gave)}<br><small>and got back ${miniCardHTML(p.got)}</small>`, 2600);
+      else if (p.gave && p.to === mySeat) showBanner(`${escapeHTML(seatName(next, p.from))} gave you ${miniCardHTML(p.gave)}<br><small>and took ${miniCardHTML(p.got)}</small>`, 2600);
+      else showBanner(`${escapeHTML(seatName(next, p.from))} pulls a card from ${escapeHTML(seatName(next, p.to))}`, 1600);
+    }
+  }
+}
+
+// ─── Table rendering ────────────────────────────────────────────────────────
 function renderTable(state) {
   renderScores(state);
   renderRoundPanel(state);
@@ -1323,24 +1666,32 @@ function renderTable(state) {
   renderOpponentHands(state);
   renderDummy(state);
   renderTrickArea(state);
+  renderCenterBoard(state);
   renderMyHand(state);
   renderTurnLine(state);
+  renderGameBar(state);
   renderTurnClocks(state);
   renderActionSheet(state);
   renderRoundEnd(state);
   if (state.phase !== 'game_over') closeModal('gameOverModal');
   const hasLast = Boolean(lastTrick && lastTrick.round === state.roundNumber);
-  for (const id of ['btnLastTrick', 'm-btnLastTrick']) byId(id).disabled = !hasLast;
+  for (const id of ['btnLastTrick', 'm-btnLastTrick']) {
+    byId(id).disabled = !hasLast;
+    byId(id).classList.toggle('hidden', BOARD_GAMES.has(state.gameType));
+  }
 }
 
 function teamScores(state) {
   return state.roundWins || state.teamScore || [0, 0];
 }
 
-/** Seats ordered by score, lowest (best) first: Hearts. */
-function soloStandings(state) {
-  const scores = state.scores || [0, 0, 0, 0];
-  return [0, 1, 2, 3].sort((a, b) => scores[a] - scores[b] || a - b);
+const seatList = (state) => state.players.map((_, s) => s);
+
+/** Seats ordered best first (lowest score, or highest in Teen Do Paanch). */
+function soloStandings(state, scores = state.scores) {
+  const sc = scores || seatList(state).map(() => 0);
+  const dir = HIGH_WINS.has(state.gameType) ? -1 : 1;
+  return seatList(state).sort((a, b) => dir * (sc[a] - sc[b]) || a - b);
 }
 
 function shortName(state, seat, max = 8) {
@@ -1355,24 +1706,30 @@ function renderScores(state) {
   const teamIds = [['teamLabelNS', 'scoreNS', 'm-teamLabelNS', 'm-scoreNS'], ['teamLabelEW', 'scoreEW', 'm-teamLabelEW', 'm-scoreEW']];
 
   if (solo) {
-    const scores = state.scores || [0, 0, 0, 0];
+    const scores = state.scores || seatList(state).map(() => 0);
     const order = soloStandings(state);
     const low = scores[order[0]];
     byId('soloScores').innerHTML = order.map((s) => `
       <li class="${s === mySeat ? 'mine' : ''}">${avatarHTML(state.players[s] ? state.players[s].avatar : DEFAULT_AVATAR, 'av-xs')}
-        <span class="ss-name">${escapeHTML(seatName(state, s))}${scores[s] === low ? ' <span class="ss-lead" title="Lowest score">★</span>' : ''}</span>
+        <span class="ss-name">${escapeHTML(seatName(state, s))}${scores[s] === low ? ' <span class="ss-lead" title="Leading">★</span>' : ''}</span>
         <span class="ss-score">${scores[s]}</span></li>`).join('');
     // Phone header: you on the left, the leader (or the next best) on the right.
     const me = mySeat === null ? order[0] : mySeat;
     const other = order[0] === me ? order[1] : order[0];
     $('teamLabelNS').textContent = seatName(state, me);
     $('scoreNS').textContent = scores[me];
-    $('teamLabelEW').textContent = `${order[0] === me ? 'Next' : 'Low'}: ${shortName(state, other)}`;
+    $('teamLabelEW').textContent = `${order[0] === me ? 'Next' : 'Leader'}: ${shortName(state, other)}`;
     $('scoreEW').textContent = scores[other];
     for (const [i, ids] of teamIds.entries()) {
       for (const id of ids) byId(id).closest('.score-team, .m-team-info').classList.toggle('team-mine', i === 0);
     }
-    byId('scoreGoal').textContent = `Points · lowest score wins when someone reaches ${state.targetScore}`;
+    const soloGoals = {
+      hearts: `Points · lowest score wins when someone reaches ${state.targetScore}`,
+      cabo: `Points · lowest score wins when someone reaches ${state.targetScore}`,
+      badam: `Penalty points · lowest after ${plural(state.totalRounds, 'deal')} wins`,
+      teendopaanch: `Tricks over target · highest after ${plural(state.totalRounds, 'deal')} wins`,
+    };
+    byId('scoreGoal').textContent = soloGoals[state.gameType] || '';
     return;
   }
 
@@ -1435,7 +1792,7 @@ function auctionTableHTML(state, { maxRows = 8 } = {}) {
 
 function renderRoundPanel(state) {
   const word = roundWord(state.gameType);
-  const counted = ['judgement', 'dehla', 'bridge'].includes(state.gameType);
+  const counted = countedRounds(state.gameType);
   $('roundLabel').textContent = isMobile
     ? `${word[0]}${state.roundNumber}${counted ? `/${state.totalRounds}` : ''}`
     : `${word} ${state.roundNumber}${counted ? ` of ${state.totalRounds}` : ''}`;
@@ -1508,6 +1865,27 @@ function renderRoundPanel(state) {
     if (state.phase === 'passing') note = `Pass 3 cards ${PASS_WORDS[dir] || ''}. Hearts are 1 point each and the Q♠ is 13.`;
     else if (dir === 'hold') note = 'No passing this hand. Hearts are 1 point each, the Q♠ is 13.';
     else note = 'Hearts are 1 point each, the Q♠ is 13. Take all 26 to shoot the moon.';
+  } else if (state.gameType === 'badam') {
+    trump.innerHTML = state.layout && SUITS_ORDER.some((s) => state.layout[s]) ? 'Sevens' : `7${suitHTML('hearts')} starts`;
+    const counts = state.handCounts || [];
+    progressHTML = seatList(state).map((s) => textRow(seatName(state, s), plural(counts[s] || 0, 'card'), s === mySeat)).join('');
+    compact = seatList(state).map((s) => `${escapeHTML(shortName(state, s, 6))} <strong>${counts[s] || 0}</strong>`).join(' · ');
+    note = 'Play a 7, or the next card up or down from a row. No card fits? Pass. Cards left at the end count against you.';
+  } else if (state.gameType === 'cabo') {
+    trump.textContent = `Call at ${state.callLimit} or less`;
+    const counts = state.handCounts || [];
+    progressHTML = seatList(state).map((s) => textRow(seatName(state, s), `${plural(counts[s] || 0, 'card')}${s === mySeat && state.myTotal !== null ? ` · ${state.myTotal} in hand` : ''}`, s === mySeat)).join('');
+    compact = `Your hand: <strong>${state.myTotal ?? '–'}</strong> · deck ${state.deckCount}`;
+    note = `A = 1, J/Q/K = 10, jokers 0. Caught calling? +${state.penalty} on top of your hand.`;
+  } else if (state.gameType === 'teendopaanch') {
+    if (state.trumpSuit) trump.innerHTML = `${suitHTML(state.trumpSuit, true)} trump`;
+    else trump.textContent = 'Calling trump…';
+    const targets = state.targets || [];
+    progressHTML = seatList(state).map((s) => progressRow(seatName(state, s), `needs ${targets[s]}`, state.tricks[s] || 0, targets[s], 'tricks', s === mySeat)).join('');
+    compact = seatList(state).map((s) => `${escapeHTML(shortName(state, s, 6))} <strong>${state.tricks[s] || 0}/${targets[s]}</strong>`).join(' · ');
+    note = state.phase === 'pulling'
+      ? 'Pulling: whoever beat their target last deal hands over a card and gets back the other player\'s highest of that suit.'
+      : 'Tricks over your target let you pull cards next deal; tricks short let others pull from you.';
   } else if (state.gameType === 'bridge') {
     const c = state.contract;
     if (c) trump.innerHTML = `${contractHTML(c)} by ${escapeHTML(seatName(state, c.declarer))}`;
@@ -1536,7 +1914,14 @@ function renderRoundPanel(state) {
 
 function renderPlayers(state) {
   const solo = isSolo(state.gameType);
-  for (let s = 0; s < 4; s++) {
+  // Hide the places nobody sits at this table.
+  for (const dir of ALL_DIRS) {
+    const zone = $(`zone${dir}`);
+    if (zone) zone.classList.toggle('seat-unused', seatAtDir(dir) === null);
+  }
+  const top = $('zoneNorth') && $('zoneNorth').parentElement;
+  if (top && top.classList.contains('m-top-row')) top.dataset.count = String(['NorthWest', 'North', 'NorthEast'].filter((d) => seatAtDir(d) !== null).length);
+  for (let s = 0; s < state.players.length; s++) {
     const dir = visualDir(s);
     const zone = $(`zone${dir}`);
     const p = state.players[s];
@@ -1555,6 +1940,20 @@ function renderPlayers(state) {
       stat = state.phase === 'passing'
         ? ((state.passedSeats || []).includes(s) ? 'Passed ✓' : 'Choosing…')
         : `${total} pts${hp && ['playing', 'trick_pause'].includes(state.phase) ? ` · +${hp} now` : ''}`;
+    } else if (state.gameType === 'badam') {
+      const count = (state.handCounts || [])[s] || 0;
+      const last = [...(state.history || [])].reverse().find((m) => m.seat === s);
+      stat = `${plural(count, 'card')}${last && last.type === 'pass' && state.phase === 'playing' ? ' · passed' : ''}`;
+    } else if (state.gameType === 'cabo') {
+      const count = (state.handCounts || [])[s] || 0;
+      const known = s === mySeat ? [] : ((state.knownHeld || [])[s] || []);
+      stat = `${plural(count, 'card')}${known.length ? ` · has ${known.map(cardShortHTML).join('')}` : ''}`;
+      if (s === state.dealerSeat) roleTags.push('Dealer');
+    } else if (state.gameType === 'teendopaanch') {
+      const target = (state.targets || [])[s];
+      stat = state.phase === 'trump_selection' ? `needs ${target}` : `${tricks} / ${target} tricks`;
+      if (state.phase !== 'trump_selection' && s === state.trumpCallerSeat) roleTags.push('Called trump');
+      if (s === state.dealerSeat) roleTags.push('Dealer');
     } else if (state.gameType === 'bridge') {
       if (state.phase === 'bidding' || !state.contract) {
         const calls = (state.auction || []).filter((a) => a.seat === s);
@@ -1609,10 +2008,11 @@ function dummyVisible(state) {
 function renderOpponentHands(state) {
   if (isMobile) return;
   const dummy = dummyVisible(state);
+  const board = BOARD_GAMES.has(state.gameType); // the middle is busy; counts show by each player
   for (const dir of ['West', 'North', 'East']) {
     const seat = seatAtDir(dir);
     const el = byId(`hand${dir}`);
-    const count = seat === dummy ? 0 : state.handCounts[seat] || 0;
+    const count = board || seat === null || seat === dummy ? 0 : state.handCounts[seat] || 0;
     if (el.childElementCount === count) continue;
     el.innerHTML = '<div class="card-back"></div>'.repeat(count);
   }
@@ -1674,6 +2074,7 @@ document.addEventListener('click', (e) => {
 
 function renderTrickArea(state) {
   const trickEl = $('trickArea');
+  trickEl.classList.toggle('hidden', BOARD_GAMES.has(state.gameType));
   const winner = state.phase === 'trick_pause' ? state.lastTrickWinner : null;
   const sig = `${(state.currentTrick || []).map((t) => `${t.seat}:${t.card && t.card.rank}${t.card && t.card.suit}`).join(',')}|${winner}|${state.trumpSuit}`;
   if (trickEl.dataset.sig !== sig) {
@@ -1728,11 +2129,19 @@ function buildCardElement(card, { playable = false, dimmed = false, inTrick = fa
   const el = document.createElement('div');
   el.className = `card ${card.suit}`;
   if (dimmed) el.classList.add('illegal');
-  const sym = SUIT_SYMBOLS[card.suit];
-  el.innerHTML = `
+  if (card.rank === 'JK') {
+    el.classList.add('joker', card.suit === 'red' ? 'joker-red' : 'joker-black');
+    el.innerHTML = `
+      <div class="rank"><span>J</span><span class="suit-mini">★</span></div>
+      <div class="pip-center">🃏</div>
+      <div class="rank rank-bottom"><span>J</span><span class="suit-mini">★</span></div>`;
+  } else {
+    const sym = SUIT_SYMBOLS[card.suit];
+    el.innerHTML = `
     <div class="rank"><span>${card.rank}</span><span class="suit-mini">${sym}</span></div>
     <div class="pip-center">${sym}</div>
     <div class="rank rank-bottom"><span>${card.rank}</span><span class="suit-mini">${sym}</span></div>`;
+  }
   el.setAttribute('role', inTrick ? 'img' : 'button');
   el.setAttribute('aria-label', cardName(card) + (dimmed ? ' (can\'t play now)' : ''));
   if (!inTrick) {
@@ -1754,29 +2163,44 @@ function choosingPass(state) {
 function renderMyHand(state) {
   const handEl = $('handSouth');
   const seatToShow = mySeat === null ? 0 : mySeat;
-  const hand = sortHand((state.hands[seatToShow] || []).filter((c) => !c.hidden), state.trumpSuit);
+  const raw = (state.hands[seatToShow] || []).filter((c) => !c.hidden);
+  // Badam Satti and Cabo hands come sorted from the server (aces low, jokers first).
+  const hand = BOARD_GAMES.has(state.gameType) ? raw : sortHand(raw, state.trumpSuit);
   const legal = new Set(state.legalCards || []);
-  const isMyTurn = mySeat !== null && state.phase === 'playing' && state.currentSeat === mySeat && actorOf(state) === mySeat;
+  const caboTurn = state.gameType === 'cabo' && isMyAction(state);
+  const pulling = choosingPull(state);
+  const isMyTurn = mySeat !== null && state.phase === 'playing' && state.currentSeat === mySeat && actorOf(state) === mySeat && !caboTurn;
   const passing = choosingPass(state);
   const received = new Set(state.phase === 'passing' ? [] : state.receivedCards || []);
-  const picked = new Set(passing ? passSelection : (state.phase === 'passing' ? state.myPass || [] : []));
-  const twoRows = isMobile && hand.length > 8;
+  let picked = new Set(passing ? passSelection : (state.phase === 'passing' ? state.myPass || [] : []));
+  if (caboTurn) picked = new Set(caboSelection);
+  if (pulling && pullPick) picked = new Set([pullPick]);
+  // Rows: one on a wide screen, two on a phone. Big Badam Satti hands (up to 26 cards)
+  // use smaller cards in more rows.
+  const compact = hand.length > 13;
+  const perRow = compact ? (isMobile ? 9 : 13) : (isMobile ? 8 : 16);
+  const rowCount = Math.max(1, Math.ceil(hand.length / perRow));
+  const twoRows = rowCount > 1;
 
-  const sig = `${hand.map((c) => c.rank + c.suit).join(',')}|${isMyTurn ? [...legal].sort().join(',') : state.phase}|${liftedCardId}|${twoRows}|${amSpectator}|${passing}|${[...picked].join(',')}|${[...received].join(',')}`;
+  const sig = `${hand.map((c) => c.rank + c.suit).join(',')}|${isMyTurn ? [...legal].sort().join(',') : state.phase}|${liftedCardId}|${twoRows}|${amSpectator}|${passing}|${caboTurn}|${pulling}|${[...picked].join(',')}|${[...received].join(',')}`;
   if (handEl.dataset.sig === sig) return;
   handEl.dataset.sig = sig;
   handEl.innerHTML = '';
   handEl.classList.toggle('two-rows', twoRows);
-  handEl.classList.toggle('my-turn', isMyTurn || passing);
+  handEl.classList.toggle('my-turn', isMyTurn || passing || caboTurn || pulling);
 
-  const rows = twoRows ? [hand.slice(0, Math.ceil(hand.length / 2)), hand.slice(Math.ceil(hand.length / 2))] : [hand];
+  const size = Math.ceil(hand.length / rowCount);
+  const rows = [];
+  for (let i = 0; i < hand.length; i += size) rows.push(hand.slice(i, i + size));
+  if (!rows.length) rows.push([]);
+  handEl.classList.toggle('compact', compact);
   for (const rowCards of rows) {
     const row = document.createElement('div');
     row.className = 'hand-row';
     let prevSuit = null;
     for (const card of rowCards) {
       const id = `${card.rank}_${card.suit}`;
-      const playable = passing || (isMyTurn && legal.has(id));
+      const playable = passing || caboTurn || pulling || (isMyTurn && legal.has(id));
       const dimmed = isMyTurn && !playable;
       const c = buildCardElement(card, { playable, dimmed });
       c.dataset.id = id;
@@ -1808,6 +2232,10 @@ function renderMyHand(state) {
 /** Why the card `id` can't be played right now, in words. */
 function illegalReason(state, id) {
   const suit = id.split('_')[1];
+  if (state.gameType === 'badam') {
+    if (!(state.history || []).some((m) => m.type === 'play')) return 'The 7 of Hearts starts the deal.';
+    return 'That card doesn\'t fit: play a 7, or the next card up or down from a row.';
+  }
   const led = ledSuit(state);
   if (led && suit !== led) return `You have a ${SUIT_SINGULAR[led]}, so you must follow suit.`;
   if (state.gameType === 'hearts' && (state.trickHistory || []).length === 0) {
@@ -1824,6 +2252,25 @@ function onCardTap(card, playable, state, fromKeyboard = false) {
   const id = `${card.rank}_${card.suit}`;
   if (choosingPass(state)) {
     togglePassCard(id);
+    return;
+  }
+  if (state.gameType === 'cabo' && isMyAction(state)) {
+    const i = caboSelection.indexOf(id);
+    if (i === -1) caboSelection.push(id);
+    else caboSelection.splice(i, 1);
+    renderMyHand(state);
+    renderCenterBoard(state);
+    renderGameBar(state);
+    return;
+  }
+  if (state.gameType === 'cabo' && state.phase === 'playing') {
+    showToast('Wait for your turn.');
+    return;
+  }
+  if (choosingPull(state)) {
+    pullPick = pullPick === id ? null : id;
+    renderMyHand(state);
+    renderActionSheet(state);
     return;
   }
   if (!playable) {
@@ -1899,11 +2346,28 @@ function turnLineText(state) {
       return state.gameType === 'bridge' && state.contract
         ? `Contract: ${contractPlain(state.contract)} by ${name(state.contract.declarer)}`
         : 'Adding up the bids…';
-    case 'trump_selection': return mine ? 'Choose trump' : `${name(state.currentSeat)} is choosing trump…`;
+    case 'trump_selection':
+      if (state.gameType === 'teendopaanch') return mine ? 'You need 5: choose trump from your first five cards' : `${name(state.currentSeat)} is choosing trump…`;
+      return mine ? 'Choose trump' : `${name(state.currentSeat)} is choosing trump…`;
+    case 'pulling': {
+      const p = state.pull;
+      if (!p) return '';
+      return mine ? `Pull from ${name(p.to)}: give a card, get their best of that suit` : `${name(p.from)} is pulling a card from ${name(p.to)}…`;
+    }
     case 'trick_pause': return state.lastTrickWinner === mySeat ? 'You take the trick' : `${name(state.lastTrickWinner)} takes the trick`;
     case 'round_end': return `${roundWord(state.gameType)} over`;
     case 'game_over': return 'Match over';
     case 'playing': {
+      if (state.gameType === 'badam') {
+        if (!mine) return `${name(state.currentSeat)} is playing…`;
+        if (state.canPass) return 'Your turn: no card fits, so pass';
+        if (!(state.history || []).some((m) => m.type === 'play')) return 'Your turn: start with the 7 of Hearts';
+        return 'Your turn: play a 7, or the next card up or down';
+      }
+      if (state.gameType === 'cabo') {
+        if (!mine) return `${name(state.currentSeat)} is playing…`;
+        return state.canCabo ? `Your turn: discard and draw, or call Cabo (${state.myTotal})` : `Your turn: discard, then draw (hand ${state.myTotal})`;
+      }
       const fromDummy = state.gameType === 'bridge' && state.currentSeat !== actor;
       if (!mine) {
         if (fromDummy && state.dummySeat === mySeat) return `${name(actor)} is playing your cards…`;
@@ -1973,8 +2437,9 @@ function showBanner(html, ms = 2000) {
 function actionMode(state) {
   if (!isMyAction(state)) return null;
   if (state.phase === 'bidding') return `bid-${state.gameType}`;
-  if (state.phase === 'trump_selection' && state.gameType === 'judgement') return 'trump';
+  if (state.phase === 'trump_selection') return 'trump';
   if (state.phase === 'passing' && !passSent) return 'pass';
+  if (state.phase === 'pulling') return 'pull';
   return null;
 }
 
@@ -1984,6 +2449,7 @@ const SHEETS = {
   'bid-bridge': (s) => bridgeBidSheetHTML(s),
   trump: (s) => trumpSheetHTML(s),
   pass: (s) => passSheetHTML(s),
+  pull: (s) => pullSheetHTML(s),
 };
 
 function renderActionSheet(state) {
@@ -1994,7 +2460,7 @@ function renderActionSheet(state) {
     sheet.dataset.mode = '';
     return;
   }
-  const key = `${mode}|${state.roundNumber}|${JSON.stringify(state.bids)}|${(state.auction || []).length}|${passSelection.join(',')}|${JSON.stringify(state.hint)}`;
+  const key = `${mode}|${state.roundNumber}|${JSON.stringify(state.bids)}|${(state.auction || []).length}|${passSelection.join(',')}|${pullPick}|${(state.pullLog || []).length}|${JSON.stringify(state.hint)}`;
   if (sheet.dataset.mode === key) return;
   const sameSheet = Boolean(sheet.dataset.mode) && sheet.dataset.mode.split('|')[0] === mode;
   sheet.dataset.mode = key;
@@ -2080,6 +2546,7 @@ function bridgeBidSheetHTML(state) {
 
 function cardShortHTML(id) {
   const [rank, suit] = id.split('_');
+  if (rank === 'JK') return `<span class="card-chip ${suit === 'red' ? 'suit-red' : 'suit-black'}" title="Joker">🃏</span>`;
   return `<span class="card-chip ${RED_SUITS.has(suit) ? 'suit-red' : 'suit-black'}">${rank}${SUIT_SYMBOLS[suit]}</span>`;
 }
 
@@ -2109,9 +2576,12 @@ function trumpSheetHTML(state) {
       <span class="to-count">${plural(count, 'card')}${hint === suit ? ' · suggested' : ''}</span>
     </button>`;
   }).join('');
+  const context = state.gameType === 'teendopaanch'
+    ? `You need <strong>5</strong> tricks this deal. Pick trump from your first five cards; five more come after.`
+    : `Your team won the bid and needs <strong>${target}</strong> tricks. Pick the suit you're strongest in.`;
   return `
     <div class="as-head"><h3 id="actionTitle">Choose trump</h3><span class="as-secs" data-secs></span></div>
-    <p class="as-context">Your team won the bid and needs <strong>${target}</strong> tricks. Pick the suit you're strongest in.</p>
+    <p class="as-context">${context}</p>
     <div class="as-options trump-options">${options}</div>
     <div class="as-timer"><span data-timer-fill></span></div>
     <p class="as-foot">No choice in time means Spades.</p>`;
@@ -2154,6 +2624,12 @@ for (const sheetId of ['actionSheet', 'm-actionSheet']) {
       renderActionSheet(lastState);
     } else if (e.target.closest('[data-pass-confirm]')) {
       sendPass(sheet);
+    } else if (e.target.closest('[data-pull-confirm]') && pullPick) {
+      const cardId = pullPick;
+      pullPick = null;
+      sheet.classList.add('hidden');
+      playSfx('cardSelf');
+      sendAction({ type: 'pull', cardId });
     }
   });
 }
@@ -2185,6 +2661,56 @@ function roundEndContent(state) {
   const rows = [];
   let title = '';
   let players = '';
+
+  if (state.gameType === 'badam') {
+    const pen = summary.penalties || [];
+    const totals = summary.scores || state.scores || [];
+    title = summary.winner === mySeat ? 'You went out first!' : `${seatName(state, summary.winner)} went out first`;
+    const order = soloStandings(state, totals);
+    players = order.map((s) => playerRow(state, s, `${s === summary.winner ? 'out' : `${plural((summary.cardsLeft || [])[s] || 0, 'card')} · +${pen[s]}`} → <strong>${totals[s]}</strong>`)).join('');
+    const left = (summary.hands || []).map((h, s) => (h.length ? `<div class="re-row"><span>${escapeHTML(seatName(state, s))}</span><span class="re-cards">${h.map((c) => cardShortHTML(`${c.rank}_${c.suit}`)).join('')}</span></div>` : '')).join('');
+    if (left) rows.push(left);
+    const match = `<div class="re-match"><span>Lowest after ${plural(state.totalRounds, 'deal')}</span><span>wins the match</span></div>`;
+    return { title, rows, players, match };
+  }
+
+  if (state.gameType === 'cabo') {
+    const totals = summary.totals || [];
+    const added = summary.added || [];
+    const scores = summary.scores || state.scores || [];
+    const caller = summary.caller;
+    const caughtBy = seatList(state).filter((s) => s !== caller && totals[s] <= totals[caller]);
+    if (summary.success) title = caller === mySeat ? `Cabo! You won the deal with ${totals[caller]}` : `${seatName(state, caller)} called Cabo with ${totals[caller]} and won`;
+    else title = `${caller === mySeat ? 'You were' : `${seatName(state, caller)} was`} caught by ${caughtBy.map((s) => seatName(state, s)).join(' & ')}`;
+    rows.push(...seatList(state).map((s) => `<div class="re-row${s === mySeat ? ' mine' : ''}"><span>${escapeHTML(seatName(state, s))} <small>${totals[s]}${s === caller ? ' · called' : ''}</small></span><span class="re-cards">${((summary.hands || [])[s] || []).map((c) => cardShortHTML(`${c.rank}_${c.suit}`)).join('')}</span></div>`));
+    const order = soloStandings(state, scores);
+    players = order.map((s) => playerRow(state, s, `+${added[s]} → <strong>${scores[s]}</strong>`)).join('');
+    const match = `<div class="re-match"><span>Game ends at</span><span><strong>${state.targetScore}</strong> · lowest score wins</span></div>`;
+    return { title, rows, players, match };
+  }
+
+  if (state.gameType === 'teendopaanch') {
+    const diffs = summary.diffs || [];
+    const totals = summary.scores || state.scores || [];
+    const best = Math.max(...diffs);
+    const top = seatList(state).filter((s) => diffs[s] === best);
+    title = best > 0 ? `${top.map((s) => seatName(state, s)).join(' & ')} beat ${top.length > 1 ? 'their targets' : top[0] === mySeat ? 'your target' : 'their target'} (+${best})` : 'Everyone made their target exactly';
+    rows.push(...seatList(state).map((s) => {
+      const d = diffs[s];
+      return `<div class="re-row${s === mySeat ? ' mine' : ''}"><span>${escapeHTML(seatName(state, s))} <small>needed ${summary.targets[s]}</small></span><span>took ${summary.tricks[s]} <b class="${d >= 0 ? 'ok' : 'miss'}">${d > 0 ? '+' : ''}${d}</b></span></div>`;
+    }));
+    const owed = {};
+    for (const o of summary.owed || []) owed[`${o.from}>${o.to}`] = (owed[`${o.from}>${o.to}`] || 0) + 1;
+    const pulls = Object.entries(owed).map(([k, n]) => {
+      const [from, to] = k.split('>').map(Number);
+      return `${escapeHTML(seatName(state, from))} pull${from === mySeat ? '' : 's'} ${plural(n, 'card')} from ${escapeHTML(seatName(state, to))}`;
+    });
+    if (pulls.length) rows.push(`<div class="re-row"><span>Next deal</span><span>${pulls.join('; ')}</span></div>`);
+    const order = soloStandings(state, totals);
+    players = order.map((s) => playerRow(state, s, `${diffs[s] > 0 ? '+' : ''}${diffs[s]} → <strong>${totals[s] > 0 ? '+' : ''}${totals[s]}</strong>`)).join('');
+    const match = `<div class="re-match"><span>Highest after ${plural(state.totalRounds, 'deal')}</span><span>wins the match</span></div>`;
+    return { title, rows, players, match };
+  }
 
   if (state.gameType === 'hearts') {
     const added = summary.added || state.handPoints || [0, 0, 0, 0];
@@ -2274,7 +2800,7 @@ function renderRoundEnd(state) {
     return;
   }
   const word = roundWord(state.gameType);
-  const counted = ['judgement', 'dehla', 'bridge'].includes(state.gameType);
+  const counted = countedRounds(state.gameType);
   byId('roundEndEyebrow').textContent = `${word} ${state.roundNumber}${counted ? ` of ${state.totalRounds}` : ''}`;
   const { title, rows, players, match } = roundEndContent(state);
   byId('roundEndTitle').textContent = title;
@@ -2330,8 +2856,8 @@ function renderGameOver(winningTeam, scores, winningSeats) {
     if (iWon && !others.length) { title = 'You won!'; emoji = '🏆'; }
     else if (iWon) { title = `You share the win with ${others.join(' & ')}`; emoji = '🤝'; }
     else { title = `${others.join(' & ')} ${winners.length > 1 ? 'share the win' : 'wins'}`; emoji = amSpectator ? '🏆' : '🃏'; }
-    byId('gameOverSub').textContent = `${game} · lowest score wins`;
-    const order = [0, 1, 2, 3].sort((a, b) => totals[a] - totals[b]);
+    byId('gameOverSub').textContent = `${game} · ${HIGH_WINS.has(state.gameType) ? 'highest' : 'lowest'} score wins`;
+    const order = soloStandings(state, totals);
     byId('finalScores').innerHTML = order.map((s) => `<div class="round-score-row${winners.includes(s) ? ' winner' : ''}"><span>${escapeHTML(seatName(state, s))}</span><span>${plural(totals[s], 'point')}</span></div>`).join('');
   } else {
     const draw = winningTeam !== 0 && winningTeam !== 1;

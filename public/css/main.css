@@ -1289,3 +1289,117 @@ body.is-mobile .dh-row { min-height: 24px; }
 body.is-mobile .dh-card { min-width: 20px; height: 24px; padding: 0 3px; font-size: var(--fs-sm); }
 .dummy-north .dh-row { flex-wrap: nowrap; }
 .zone-north .pz-name, .zone-south .pz-name { max-width: 300px; }
+
+/* ── 14. Tables of 2–6: Badam Satti, Cabo, Teen Do Paanch ───────────────── */
+.game-option-325 { font-size: 15px; letter-spacing: -0.02em; padding-top: 8px; }
+.game-option-ten .suit-red { color: #ff5a6e; }
+
+/* Seats: two more places in the top corners (used with five or six players). */
+.seat-table { grid-template-areas: "nw north ne" "west felt east" ". south ."; }
+.seat-pos-northwest { grid-area: nw; }
+.seat-pos-northeast { grid-area: ne; }
+.table-scene { grid-template-areas: "nw north ne" "west table east" ". south ."; }
+.table-scene.dummy-north-on { grid-template-areas: "nw north ne" ". dummy ." "west table east" ". south ."; }
+.zone-northwest { grid-area: nw; align-self: end; max-width: 190px; }
+.zone-northeast { grid-area: ne; align-self: end; max-width: 190px; }
+.zone-northwest .pz-name, .zone-northeast .pz-name { max-width: 110px; }
+.player-zone.seat-unused, .m-player-zone.seat-unused, .m-side-zone.seat-unused { display: none; }
+.m-side-zone.seat-unused + .m-felt, .m-felt:has(+ .m-side-zone.seat-unused) { flex: 1; }
+.m-top-row { display: flex; gap: 6px; flex-shrink: 0; }
+.m-top-row > .m-player-zone { flex: 1; min-width: 0; }
+.m-top-row[data-count="3"] > .m-player-zone, .m-top-row[data-count="2"] > .m-player-zone { flex-direction: column; gap: 2px; padding: 4px; text-align: center; }
+.m-top-row[data-count="3"] .pz-info, .m-top-row[data-count="2"] .pz-info { align-items: center; }
+.m-top-row[data-count="3"] .pz-name, .m-top-row[data-count="2"] .pz-name { font-size: var(--fs-sm); }
+.m-top-row[data-count="3"] .turn-clock, .m-top-row[data-count="2"] .turn-clock { display: none; }
+.m-top-row[data-count="0"] { display: none; }
+
+/* Small face-up cards (boards, piles, banners). */
+.mini-card { display: inline-grid; grid-auto-flow: column; align-items: center; gap: 1px; min-width: 26px; height: 34px; padding: 0 4px; margin: 0 1px; border-radius: 6px; background: #fff; border: 1px solid rgba(0, 0, 0, 0.2); font-size: var(--fs-md); line-height: 1; justify-content: center; vertical-align: middle; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); }
+.mini-card b { font-weight: 800; }
+.mini-card.red { color: #d81953; }
+.mini-card.black { color: #11152c; }
+.mini-card.joker { font-size: 18px; }
+.table-banner .mini-card { height: 28px; min-width: 24px; }
+.re-cards { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; }
+.re-cards .card-chip { margin: 0; }
+.pz-stat .card-chip { font-size: var(--fs-xs); padding: 0 4px; margin: 0 1px; }
+
+/* Jokers in the hand. */
+.card.joker { color: #6d28d9; }
+.card.joker-red { color: #d81953; }
+.card.joker .pip-center { font-size: 46px; }
+
+/* The middle of the table for games without tricks. */
+.center-board { position: absolute; inset: 0; display: grid; place-items: center; z-index: 4; pointer-events: none; }
+.center-board > * { pointer-events: auto; }
+.badam-board { display: grid; gap: 6px; padding: 10px 12px; border-radius: 16px; background: rgba(0, 0, 0, 0.16); }
+.bd-row { display: flex; align-items: center; gap: 2px; }
+.bd-row.closed { opacity: 0.55; }
+.bd-suit { width: 20px; text-align: center; font-size: 18px; }
+.badam-board .mini-card, .badam-board .slot { width: 27px; min-width: 27px; height: 36px; padding: 0; margin: 0; font-size: var(--fs-sm); }
+.badam-board .mini-card.seven { box-shadow: 0 0 0 2px rgba(255, 209, 102, 0.7); }
+.slot { display: inline-grid; place-items: center; border-radius: 6px; border: 1px dashed rgba(255, 255, 255, 0.14); color: rgba(255, 255, 255, 0.22); font-weight: 700; }
+.slot.open { border-color: rgba(255, 255, 255, 0.5); color: rgba(255, 255, 255, 0.6); }
+.slot.yours { border: 2px solid var(--mint); color: var(--mint); background: rgba(89, 244, 197, 0.12); }
+
+.cabo-board { display: flex; gap: 28px; align-items: flex-start; }
+.cb-pile { display: grid; justify-items: center; gap: 6px; }
+.cb-label { font-size: var(--fs-xs); color: rgba(255, 255, 255, 0.78); white-space: nowrap; }
+.cb-deck { position: relative; width: 66px; height: 94px; border-radius: 10px; }
+.cb-back { position: absolute; inset: 0; border-radius: 10px; background: repeating-linear-gradient(45deg, var(--back-a) 0 6px, var(--back-b) 6px 12px); border: 2px solid rgba(255, 255, 255, 0.3); box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.25), 6px 6px 0 rgba(0, 0, 0, 0.15); }
+.cb-count { position: absolute; bottom: -8px; right: -8px; background: rgba(8, 16, 39, 0.92); border-radius: 999px; padding: 2px 8px; font-size: var(--fs-sm); font-weight: 700; }
+.cb-discard { display: flex; min-height: 94px; align-items: center; }
+.cb-discard .mini-card { width: 50px; height: 72px; font-size: var(--fs-lg); margin: 0 -6px 0 0; }
+.cb-discard .mini-card.buried { opacity: 0.55; }
+.can-take { cursor: pointer; outline: 3px solid var(--mint); outline-offset: 2px; animation: pulseTake 1.4s ease-in-out infinite; }
+.can-take:hover, .can-take:focus-visible { transform: translateY(-4px); }
+@keyframes pulseTake { 50% { outline-color: rgba(89, 244, 197, 0.35); } }
+
+/* The strip under the turn line (Badam's Pass, Cabo's call and discard guide). */
+.game-bar { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; padding: 4px 12px 6px; font-size: var(--fs-md); color: #dfe8ff; }
+.game-bar.hidden { display: none; }
+.gb-total { font-size: var(--fs-md); color: var(--muted); }
+.gb-total strong { font-size: var(--fs-xl); color: var(--accent-2); }
+.gb-guide { max-width: 440px; text-align: center; }
+.cabo-call { background: linear-gradient(135deg, #ff5d8f, #ff8a3d); border: 0; }
+.cabo-call:disabled { opacity: 0.4; cursor: not-allowed; }
+
+body.is-mobile .badam-board { gap: 3px; padding: 6px; }
+body.is-mobile .bd-suit { width: 13px; font-size: 13px; }
+body.is-mobile .badam-board .mini-card, body.is-mobile .badam-board .slot { width: 15px; min-width: 15px; height: 22px; font-size: 9px; border-radius: 3px; letter-spacing: -0.04em; }
+body.is-mobile .bd-row { gap: 1px; }
+body.is-mobile .cabo-board { gap: 14px; }
+body.is-mobile .cb-deck { width: 48px; height: 68px; }
+body.is-mobile .cb-discard { min-height: 68px; }
+body.is-mobile .cb-discard .mini-card { width: 36px; height: 52px; font-size: var(--fs-md); }
+body.is-mobile .game-bar { padding: 2px 8px 4px; gap: 8px; font-size: var(--fs-sm); }
+body.is-mobile .gb-guide { max-width: 100%; }
+@media (max-width: 560px) {
+  .seat-table { grid-template-areas: "nw ne" "north north" "west east" "south south" "felt felt"; }
+}
+.board-mode .table-banner { top: 15%; font-size: var(--fs-lg); padding: 8px 14px; }
+.board-mode .table-banner .mini-card { height: 26px; min-width: 22px; font-size: var(--fs-sm); }
+body.is-mobile .board-mode .table-banner { top: 13%; }
+.cb-deck { width: 80px; height: 114px; }
+.cb-discard { min-height: 114px; }
+.cb-discard .mini-card { width: 62px; height: 88px; font-size: var(--fs-xl); }
+/* Big hands (two-player Badam Satti deals 26 each): smaller cards in tidy rows, and
+   unplayable cards shaded (not see-through, so the row behind doesn't show). */
+.hand-area.compact .card { width: 64px; height: 92px; margin: 0 -8px; padding: 5px; border-radius: 9px; }
+.hand-area.compact .card .rank { font-size: 16px; }
+.hand-area.compact .card .pip-center { font-size: 26px; }
+.hand-area.compact .hand-row + .hand-row { margin-top: -40px; }
+.hand-area.compact .card.illegal, .m-hand-area.compact .card.illegal { opacity: 1; filter: brightness(0.58) grayscale(0.45); }
+body.is-mobile .m-hand-area.compact .card { width: 44px; height: 64px; margin: 0 -5px; padding: 3px 4px; border-radius: 7px; }
+body.is-mobile .m-hand-area.compact .card .rank { font-size: 13px; }
+body.is-mobile .m-hand-area.compact .card .pip-center, body.is-mobile .m-hand-area.compact .card .rank-bottom { display: none; }
+body.is-mobile .m-hand-area.compact .hand-row + .hand-row { margin-top: -30px; }
+/* Phones: the sevens layout has to fit 13 columns in a narrow felt. */
+body.is-mobile .badam-board { gap: 2px; padding: 4px; }
+body.is-mobile .bd-suit { width: 11px; font-size: 11px; }
+body.is-mobile .badam-board .mini-card, body.is-mobile .badam-board .slot { width: 14px; min-width: 14px; height: 21px; font-size: 8.5px; border-width: 1px; }
+.zone-northwest, .zone-northeast { flex-direction: column; text-align: center; border-radius: 24px; padding: 8px 10px; }
+.zone-northwest .pz-info, .zone-northeast .pz-info { align-items: center; }
+.zone-northwest .pz-name, .zone-northeast .pz-name { max-width: 170px; white-space: normal; }
+.cb-discard .mini-card.joker { font-size: 40px; }
+body.is-mobile .cb-discard .mini-card.joker { font-size: 28px; }

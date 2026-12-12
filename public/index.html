@@ -105,6 +105,27 @@
             <span class="game-option-desc">Bid a contract with your partner, then make it with the dummy face up.</span>
           </span>
         </button>
+        <button type="button" class="game-option" role="radio" aria-checked="false" data-game="badam">
+          <span class="game-option-icon game-option-ten" aria-hidden="true">7<span class="suit-red">♥</span></span>
+          <span class="game-option-body">
+            <span class="game-option-name">Badam Satti</span>
+            <span class="game-option-desc">2–6 players. Build out from the sevens; first to empty their hand wins.</span>
+          </span>
+        </button>
+        <button type="button" class="game-option" role="radio" aria-checked="false" data-game="cabo">
+          <span class="game-option-icon" aria-hidden="true">🃏</span>
+          <span class="game-option-body">
+            <span class="game-option-name">Cabo</span>
+            <span class="game-option-desc">2–6 players. Shed sets and runs to get your hand to 9 or less, then call Cabo.</span>
+          </span>
+        </button>
+        <button type="button" class="game-option" role="radio" aria-checked="false" data-game="teendopaanch">
+          <span class="game-option-icon game-option-ten game-option-325" aria-hidden="true">3·2·5</span>
+          <span class="game-option-body">
+            <span class="game-option-name">Teen Do Paanch</span>
+            <span class="game-option-desc">3 players. Make your 2, 3 or 5 tricks, and pull cards from whoever fell short.</span>
+          </span>
+        </button>
       </div>
       <button type="button" class="link-btn" id="btnHowToPlay">How to play Judgement</button>
 
@@ -116,6 +137,10 @@
           <button type="button" role="radio" aria-checked="false" data-value="11">Long · 11</button>
         </div>
         <p class="option-help" id="lengthHelp">7 rounds. First team to win 4 takes the match.</p>
+      </div>
+      <div class="option-row hidden" id="playersRow">
+        <span class="field-label" id="playersLabel">Players</span>
+        <div class="segmented" role="radiogroup" aria-labelledby="playersLabel" id="playerPicker"></div>
       </div>
       <div class="option-row">
         <span class="field-label" id="timerLabel">Time per turn</span>
@@ -216,7 +241,9 @@
         <span class="seat-felt-icon" id="waitingCenterIcon" aria-hidden="true">⚖️</span>
         <span class="seat-felt-note" id="teamNote">Partners sit opposite each other.</span>
       </div>
+      <div class="seat-tile seat-pos-northwest" data-pos="NorthWest"></div>
       <div class="seat-tile seat-pos-north" data-pos="North"></div>
+      <div class="seat-tile seat-pos-northeast" data-pos="NorthEast"></div>
       <div class="seat-tile seat-pos-west" data-pos="West"></div>
       <div class="seat-tile seat-pos-east" data-pos="East"></div>
       <div class="seat-tile seat-pos-south" data-pos="South"></div>
@@ -244,7 +271,9 @@
     </div>
     <div class="table-wrapper">
       <div class="table-scene">
+        <div class="player-zone zone-northwest" id="zoneNorthWest" data-dir="NorthWest"></div>
         <div class="player-zone zone-north" id="zoneNorth" data-dir="North"></div>
+        <div class="player-zone zone-northeast" id="zoneNorthEast" data-dir="NorthEast"></div>
         <div class="player-zone zone-west" id="zoneWest" data-dir="West"></div>
         <div class="player-zone zone-east" id="zoneEast" data-dir="East"></div>
         <div class="player-zone zone-south" id="zoneSouth" data-dir="South"></div>
@@ -260,12 +289,14 @@
             <div class="trick-slot trick-east" id="trickEast"></div>
             <div class="trick-slot trick-south" id="trickSouth"></div>
           </div>
+          <div class="center-board hidden" id="centerBoard"></div>
           <div class="table-banner hidden" id="tableBanner" role="status"></div>
           <div class="action-sheet hidden" id="actionSheet" role="dialog" aria-labelledby="actionTitle"></div>
         </div>
       </div>
     </div>
     <div class="turn-line" id="turnIndicator" role="status" aria-live="polite"></div>
+    <div class="game-bar hidden" id="gameBar"></div>
     <div class="hand-area" id="handSouth" aria-label="Your hand"></div>
     <div class="deal-overlay hidden" id="dealOverlay">
       <div class="deal-deck" id="dealDeck">
@@ -339,7 +370,11 @@
   <div class="m-status-bar" id="m-roundProgress"></div>
 
   <div class="m-game-area">
-    <div class="m-player-zone" id="m-zoneNorth" data-dir="North"></div>
+    <div class="m-top-row">
+      <div class="m-player-zone m-corner-zone" id="m-zoneNorthWest" data-dir="NorthWest"></div>
+      <div class="m-player-zone" id="m-zoneNorth" data-dir="North"></div>
+      <div class="m-player-zone m-corner-zone" id="m-zoneNorthEast" data-dir="NorthEast"></div>
+    </div>
     <div class="dummy-hand hidden" id="m-dummyHand" aria-label="Dummy's cards"></div>
     <div class="m-middle-row">
       <div class="m-side-zone" id="m-zoneWest" data-dir="West"></div>
@@ -351,6 +386,7 @@
           <div class="trick-slot trick-east"  id="m-trickEast"></div>
           <div class="trick-slot trick-south" id="m-trickSouth"></div>
         </div>
+        <div class="center-board hidden" id="m-centerBoard"></div>
         <div class="table-banner hidden" id="m-tableBanner" role="status"></div>
         <div class="action-sheet hidden" id="m-actionSheet" role="dialog" aria-labelledby="actionTitle"></div>
       </div>
@@ -360,6 +396,7 @@
   </div>
 
   <div class="turn-line m-turn-line" id="m-turnIndicator" role="status" aria-live="polite"></div>
+  <div class="game-bar hidden" id="m-gameBar"></div>
   <div class="m-hand-area" id="m-handSouth" aria-label="Your hand"></div>
 
   <div class="m-footer">
@@ -443,6 +480,9 @@
       <button type="button" role="tab" data-rules="spades" aria-selected="false">Spades</button>
       <button type="button" role="tab" data-rules="hearts" aria-selected="false">Hearts</button>
       <button type="button" role="tab" data-rules="bridge" aria-selected="false">Bridge</button>
+      <button type="button" role="tab" data-rules="badam" aria-selected="false">Badam Satti</button>
+      <button type="button" role="tab" data-rules="cabo" aria-selected="false">Cabo</button>
+      <button type="button" role="tab" data-rules="teendopaanch" aria-selected="false">Teen Do Paanch</button>
     </div>
     <div class="rules-body" id="rulesBody" role="tabpanel"></div>
   </div>
@@ -503,6 +543,9 @@
         <button type="button" role="radio" data-lb-game="spades" aria-checked="false">Spades</button>
         <button type="button" role="radio" data-lb-game="hearts" aria-checked="false">Hearts</button>
         <button type="button" role="radio" data-lb-game="bridge" aria-checked="false">Bridge</button>
+        <button type="button" role="radio" data-lb-game="badam" aria-checked="false">Badam Satti</button>
+        <button type="button" role="radio" data-lb-game="cabo" aria-checked="false">Cabo</button>
+        <button type="button" role="radio" data-lb-game="teendopaanch" aria-checked="false">Teen Do Paanch</button>
       </div>
       <ol class="leaderboard" id="leaderboardList"></ol>
       <p class="lb-note" id="leaderboardNote">Only you and your friends appear here.</p>
