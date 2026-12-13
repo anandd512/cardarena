@@ -2,11 +2,15 @@
 
 CardArena is real-time multiplayer for the Indian card games we grew up on, **Judgement**, **Dehla Pakad**, **Badam Satti** and **Teen Do Paanch**, plus **Cabo** and the classics: **Spades**, **Hearts** and **Bridge**. Start a table, drop the link in the group chat, and you're playing within a minute.
 
-**Play now:** [cardarena.azurewebsites.net](https://cardarena.azurewebsites.net/) · **The story:** [ananddeshpande.in/projects/taash-table](https://ananddeshpande.in/projects/taash-table/)
+**Play now:** [cardarena.azurewebsites.net](https://cardarena.azurewebsites.net/) · **The case study:** [ananddeshpande.in/projects/cardarena](https://ananddeshpande.in/projects/cardarena/)
 
-![A game of Judgement in progress: four players around the table, three cards in the current trick, and the live scoreboard](docs/screenshots/table.jpg)
+![A CardArena game of Judgement. Kabir and Zoya have played the Jack and King of Diamonds, a trump card on the felt shows Hearts called by Zoya, the line above the hand reads "Your turn: follow diamonds" with only the diamonds lit, and the side panel shows the match, first to 4 rounds, and each pair's tricks against its target of 7.](docs/screenshots/cover.webp)
 
-![The lobby: choose Judgement or Dehla Pakad, pick an avatar, play](docs/screenshots/lobby.jpg)
+| | |
+| --- | --- |
+| ![The screen a friend sees after tapping an invite link. It says "You're invited. Join Anand's table", Judgement, 7 rounds, 3 seats open, with a name field filled in as Priya, a grid of characters and a Take a seat button.](docs/screenshots/invite.webp)<br><sub>What a friend sees after tapping the link. Type a name, take a seat, and that’s the whole onboarding.</sub> | ![The CardArena table lobby around a small felt. Anand is the host at the bottom, Priya sits on the left, an AI player called Meera is Anand's partner opposite, and one seat is open with Sit here and Add AI buttons. An invite card offers the link, WhatsApp, Share and a QR code.](docs/screenshots/lobby.webp)<br><sub>The host picks seats, and so partners, and fills any empty seat with an AI player.</sub> |
+| ![The Choose a game screen with eight games, Judgement, Dehla Pakad, Badam Satti, Teen Do Paanch, Cabo, Spades, Hearts and Bridge. Badam Satti is selected, with its description, time, difficulty and buttons to continue, learn with a tutorial, read how to play or watch a demo game.](docs/screenshots/games.webp)<br><sub>Eight games, each with a short how-to, a demo game and a tutorial.</sub> | ![A game of Badam Satti. Four suit rows are built out from their sevens; the two end cards of each row are ringed in gold and the cards between them fold into a fan. The slot for the 5 of Clubs glows orange because the player holds it, and each opponent's avatar shows a badge with 9 cards left.](docs/screenshots/badam.webp)<br><sub>Each game gets the table it needs. In Badam Satti only the ends of each row matter, so that’s what stands out.</sub> |
+| ![A game of Teen Do Paanch for three. A ring of segments around each player shows their trick target, Meera has 2 of her 5, a trump card on the felt shows Clubs called by Meera, and the side panel tracks everyone's tricks against their targets.](docs/screenshots/teendopaanch.webp)<br><sub>Teen Do Paanch gives each player a target of 5, 3 or 2 tricks, drawn as a ring around them.</sub> | ![The stats screen with win-rate bars for each game and fourteen achievements, six unlocked, including First win, Hat-trick, Game night, All four tens, First out and Bold call.](docs/screenshots/stats.webp)<br><sub>Stats and achievements, kept on your own device. Demo data.</sub> |
 
 ## Features
 
