@@ -410,7 +410,7 @@
     rows.forEach((p, i) => {
       const li = document.createElement('li');
       li.className = `lb-row${p.isMe ? ' me' : ''}${i === 0 && p.won > 0 ? ' top' : ''}`;
-      li.innerHTML = `<span class="lb-rank">${i === 0 && p.won > 0 ? '👑' : i + 1}</span>${app.avatarHTML(app.AVATARS[p.avatar] ? p.avatar : 'strategist', 'av-sm')}`;
+      li.innerHTML = `<span class="lb-rank">${i === 0 && p.won > 0 && window.CardArt ? window.CardArt.icon('crown') : i + 1}</span>${app.avatarHTML(app.AVATARS[p.avatar] ? p.avatar : 'strategist', 'av-sm')}`;
       const name = document.createElement('span');
       name.className = 'lb-name';
       name.textContent = p.isMe ? `${p.name} (you)` : p.name;

@@ -16,21 +16,23 @@ test('Cabo: the deck has 52 cards and two jokers; values A=1, faces 10, jokers 0
   assert.equal(cabo.handTotal(cards('As 10h Kd JKR 7c')), 1 + 10 + 10 + 0 + 7);
 });
 
-test('Cabo: discards are a single, a set, or a run of 3+ in one suit; jokers are wild', () => {
+test('Cabo: discards are a single, a set, or a run of 3+ in one suit; a joker only goes alone', () => {
   assert.equal(kinds('9h'), 'single');
+  assert.equal(kinds('JKR'), 'single');
   assert.equal(kinds('9h 9s'), 'set');
-  assert.equal(kinds('9h 9s JKR'), 'set');
+  assert.equal(kinds('9h 9s JKR'), null, 'a joker can\'t join a set');
+  assert.equal(kinds('JKR JKB'), null, 'or pair with the other joker');
   assert.equal(kinds('4c 5c 6c'), 'run');
-  assert.equal(kinds('4c JKB 6c'), 'run');
+  assert.equal(kinds('4c JKB 6c'), null, 'or fill a run');
   assert.equal(kinds('Jd Qd Kd'), 'run');
   assert.equal(kinds('Ac 2c 3c'), 'run');
   assert.equal(kinds('4c 5c'), null, 'two in a row is not a run');
   assert.equal(kinds('4c 5d 6c'), null, 'mixed suits');
-  assert.equal(kinds('4c 7c 9c JKR'), null, 'not enough jokers for the gaps');
+  assert.equal(kinds('4c 6c 7c'), null, 'a gap');
   assert.equal(kinds('Qc Kc Ac'), null, 'aces are low');
-  // A run keeps its order, with the joker in the gap; the ends can be taken.
-  const run = cabo.comboOf(cards('6c JKB 4c'));
-  assert.deepEqual(run.cards.map(id), ['4_clubs', 'JK_black', '6_clubs']);
+  // A run is kept in order; only its ends can be taken.
+  const run = cabo.comboOf(cards('6c 4c 5c'));
+  assert.deepEqual(run.cards.map(id), ['4_clubs', '5_clubs', '6_clubs']);
   assert.deepEqual(cabo.takeable({ cards: run.cards, kind: 'run' }).map(id), ['4_clubs', '6_clubs']);
 });
 

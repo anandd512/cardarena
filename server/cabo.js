@@ -7,8 +7,8 @@
  * 2–10 face value, J/Q/K = 10, jokers 0. On your turn either:
  *   - call "Cabo!" if your hand totals 9 or less: everyone shows their hand, or
  *   - discard, then draw. You may discard one card, a set (two or more of a rank), or a
- *     run (three or more in a row in one suit; A is low). Jokers are wild in sets and
- *     runs. Then draw one card: the top of the deck, or one of the cards the previous
+ *     run (three or more in a row in one suit; A is low). A joker (worth 0) can only
+ *     be discarded on its own. Then draw one card: the top of the deck, or one of the cards the previous
  *     player just discarded (any card of a set, an end card of a run).
  *
  * When someone calls: if every other hand is higher, the caller scores 0 and everyone
@@ -110,38 +110,20 @@ function dealRound(game) {
 
 /**
  * What a group of cards makes as a discard, or null if it isn't allowed:
- * { kind: 'single' | 'set' | 'run', cards } with a run's cards in order (jokers placed).
+ * { kind: 'single' | 'set' | 'run', cards } with a run's cards in order.
+ * A joker is worth nothing, so it only ever goes on its own: it can't join a set or run.
  */
 function comboOf(cards) {
   if (!cards.length) return null;
   if (cards.length === 1) return { kind: 'single', cards: cards.slice() };
-  const naturals = cards.filter((c) => !isJoker(c));
-  const jokers = cards.filter(isJoker);
-  // A set: every natural card the same rank (jokers stand in for more of it).
-  if (naturals.every((c) => c.rank === (naturals[0] || {}).rank)) {
-    return { kind: 'set', cards: [...naturals, ...jokers] };
-  }
-  // A run: three or more in a row, one suit, jokers fill the gaps or extend it.
-  if (cards.length < 3 || !naturals.every((c) => c.suit === naturals[0].suit)) return null;
-  const sorted = naturals.slice().sort((a, b) => ORD[a.rank] - ORD[b.rank]);
-  for (let i = 1; i < sorted.length; i++) if (ORD[sorted[i].rank] === ORD[sorted[i - 1].rank]) return null;
-  const lo = ORD[sorted[0].rank];
-  const hi = ORD[sorted[sorted.length - 1].rank];
-  const gaps = hi - lo + 1 - sorted.length;
-  if (gaps > jokers.length || cards.length > 13) return null;
-  const ordered = [];
-  const spare = jokers.slice();
-  let next = 0;
-  for (let v = lo; v <= hi; v++) {
-    if (ORD[sorted[next].rank] === v) ordered.push(sorted[next++]);
-    else ordered.push(spare.shift());
-  }
-  // Leftover jokers extend the run upward, or downward past the King.
-  while (spare.length) {
-    if (lo + ordered.length - 1 < 13) ordered.push(spare.shift());
-    else ordered.unshift(spare.shift());
-  }
-  return { kind: 'run', cards: ordered };
+  if (cards.some(isJoker)) return null;
+  // A set: two or more of one rank.
+  if (cards.every((c) => c.rank === cards[0].rank)) return { kind: 'set', cards: cards.slice() };
+  // A run: three or more in a row in one suit (A is low).
+  if (cards.length < 3 || !cards.every((c) => c.suit === cards[0].suit)) return null;
+  const sorted = cards.slice().sort((x, y) => ORD[x.rank] - ORD[y.rank]);
+  for (let i = 1; i < sorted.length; i++) if (ORD[sorted[i].rank] !== ORD[sorted[i - 1].rank] + 1) return null;
+  return { kind: 'run', cards: sorted };
 }
 
 /** Which cards of the last discard may be drawn: any of a set, an end of a run. */

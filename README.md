@@ -26,7 +26,8 @@ Taash night, online. Real-time multiplayer for the Indian card games we grew up 
 - **Optional sign-in, no passwords.** An emailed one-time code, Google or Microsoft keeps your name, avatar, record and recent matches across devices.
 - **Friends and a friends-only leaderboard.** Add people by friend code, a shared friend link, or from "Played with recently". Friendships are mutual (a request must be accepted), and only friends see each other's records: there are no public rankings.
 - **Invite friends straight to your table.** The table lobby shows which friends are online and what they're doing; an invite pops up on their screen and one tap seats them. Friends setting up a table can be joined from the Friends screen.
-- **Made for phones too.** Two-row hand sorted by suit, tap to lift and tap again to play, and it installs to your home screen.
+- **Designed from scratch.** A guided start (home, choose a game, table options), seats placed around the table for 2 to 6 players, playable cards that lift and glow, decisions docked above your hand, moves announced at each player's seat and in a "Last moves" list, and an original card deck and cast of characters drawn for the app.
+- **Made for phones too.** One layout that adapts from desktop to phone, tap to lift and tap again to play, and it installs to your home screen.
 - Reactions you can aim at a player, quick-chat phrases, table colours and card backs.
 
 ## How it works
@@ -62,7 +63,7 @@ npm test           # engine, AI and sign-in tests
 | `server/ai/` | The AI: shared Monte Carlo search and endgame solver (`core.js`), card play (`play.js`), card reading (`reading.js`), Bridge bidding, and one file of rules per game in `games/` |
 | `server/auth/` | Optional sign-in: email codes, Google, Microsoft, sessions, Cosmos DB storage |
 | `infra/` | Bicep for the sign-in resources (Cosmos DB, Communication Services Email) |
-| `public/` | The client: `index.html`, `js/client.js`, `js/account.js`, `css/main.css`, plus the app icon, manifest and service worker |
+| `public/` | The client: `index.html`, `css/main.css` (the design system), `js/art.js` (every picture: card deck, characters, icons, game marks, all drawn as SVG for the app), `js/client.js` (screens, lobby, connection), `js/table.js` (the table, boards, decisions, motion, results), `js/rules.js`, `js/account.js`, plus the app icon, manifest and service worker |
 | `tests/` | Engine, AI and sign-in tests (`node --test`) |
 
 Deployed to Azure App Service by the workflow in `.github/workflows/`.

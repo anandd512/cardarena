@@ -6,522 +6,351 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="theme-color" content="#0c1634" />
-  <title>CardArena: Judgement &amp; Dehla Pakad with friends</title>
+  <meta name="theme-color" content="#101714" />
+  <title>CardArena: card games with friends</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/css/main.css" />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/icon.svg" />
   <link rel="manifest" href="/manifest.webmanifest" />
-  <meta name="description" content="Taash night, online. Play Judgement and Dehla Pakad with friends or against AI. Share a link and you're playing in a minute." />
+  <meta name="description" content="Taash night, online. Judgement, Dehla Pakad, Badam Satti, Teen Do Paanch, Cabo, Spades, Hearts and Bridge with friends or against AI." />
   <meta property="og:title" content="CardArena" />
-  <meta property="og:description" content="Taash night, online. Play Judgement and Dehla Pakad with friends or against AI." />
+  <meta property="og:description" content="Taash night, online. Eight card games with friends or against AI." />
   <meta property="og:type" content="website" />
 </head>
 <body>
 
-<!-- ═══════════════════════════════════════════════════════════════ HOME -->
-<div id="lobby" class="screen scrollable active">
-  <div class="lobby-bg"></div>
-  <header class="lobby-header">
-    <div class="logo">
-      <span class="logo-suit" aria-hidden="true">♠</span>
-      <span class="logo-text">CardArena</span>
-    </div>
-    <p class="logo-tag">Taash night, online.</p>
-    <div class="header-tools">
-      <button class="icon-btn" type="button" data-open-settings aria-label="Table settings" title="Table settings">⚙</button>
-      <div class="account-area hidden" id="accountArea">
-        <button class="account-signin" id="btnSignIn" type="button">Sign in</button>
-        <div class="account-chip-wrap hidden" id="accountChipWrap">
-          <button class="account-chip" id="btnAccount" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="accountMenu">
-            <span class="count-badge hidden" id="friendBadge" aria-label="Friend requests"></span>
-            <span id="accountAvatar" class="account-av" aria-hidden="true"></span>
-            <span id="accountName"></span>
-          </button>
-          <div class="account-menu hidden" id="accountMenu" role="menu" aria-labelledby="btnAccount">
-            <div class="account-menu-head">
-              <strong id="accountMenuName"></strong>
-              <span id="accountMenuEmail"></span>
-            </div>
-            <div class="account-stats" id="accountStats"></div>
-            <div class="account-history" id="accountHistory"></div>
-            <button class="account-menu-item account-menu-strong" id="btnFriends" type="button" role="menuitem">Friends &amp; leaderboard <span class="count-badge inline hidden" id="friendMenuBadge"></span></button>
-            <button class="account-menu-item" id="btnSignOut" type="button" role="menuitem">Sign out</button>
-            <button class="account-menu-item danger" id="btnDeleteAccount" type="button" role="menuitem">Delete account</button>
+<!-- ══════════════════════════════════════════════════════════ TOP BAR -->
+<header class="topbar" id="topbar">
+  <button class="icon-btn hidden" id="btnBack" type="button" aria-label="Back" data-icon="back"></button>
+  <a class="brand" href="/" id="brand" aria-label="CardArena home">
+    <span class="brand-mark" aria-hidden="true"></span>
+    <span class="brand-word">CardArena</span>
+  </a>
+  <div class="topbar-tools">
+    <button class="icon-btn" type="button" data-open-settings aria-label="Settings" data-icon="settings"></button>
+    <div class="account-area hidden" id="accountArea">
+      <button class="btn btn-quiet btn-sm" id="btnSignIn" type="button">Sign in</button>
+      <div class="account-chip-wrap hidden" id="accountChipWrap">
+        <button class="account-chip" id="btnAccount" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="accountMenu">
+          <span class="count-badge hidden" id="friendBadge" aria-label="Friend requests"></span>
+          <span id="accountAvatar" class="account-av" aria-hidden="true"></span>
+          <span id="accountName"></span>
+        </button>
+        <div class="account-menu hidden" id="accountMenu" role="menu" aria-labelledby="btnAccount">
+          <div class="account-menu-head">
+            <strong id="accountMenuName"></strong>
+            <span id="accountMenuEmail"></span>
           </div>
+          <div class="account-stats" id="accountStats"></div>
+          <div class="account-history" id="accountHistory"></div>
+          <button class="account-menu-item account-menu-strong" id="btnFriends" type="button" role="menuitem">Friends and leaderboard <span class="count-badge inline hidden" id="friendMenuBadge"></span></button>
+          <button class="account-menu-item" id="btnSignOut" type="button" role="menuitem">Sign out</button>
+          <button class="account-menu-item danger" id="btnDeleteAccount" type="button" role="menuitem">Delete account</button>
         </div>
       </div>
     </div>
-  </header>
+  </div>
+</header>
 
-  <main class="home">
-    <section class="home-card home-profile" aria-labelledby="profileTitle">
-      <h2 class="home-title" id="profileTitle">You</h2>
-      <label class="field-label" for="playerName">Your name</label>
-      <input id="playerName" type="text" maxlength="20" autocomplete="nickname" placeholder="What should friends call you?" />
-      <p class="field-error hidden" id="nameError" role="alert">Add your name so friends know who's who.</p>
-      <p class="auth-hint hidden" id="authHint"><button class="auth-link" id="btnSignInHint" type="button">Sign in</button> to keep your record, add friends and see how you rank against them.</p>
-      <span class="field-label" id="avatarLabel">Avatar</span>
-      <div class="avatar-grid" id="avatarPicker" role="radiogroup" aria-labelledby="avatarLabel"></div>
-    </section>
+<!-- ══════════════════════════════════════════════════ WELCOME (first visit) -->
+<main id="welcome" class="screen page">
+  <div class="narrow">
+    <h1>Who's playing?</h1>
+    <p class="lead">Pick a name and a character. Friends will see them at the table.</p>
+    <label class="field-label" for="playerName">Your name</label>
+    <input id="playerName" type="text" maxlength="20" autocomplete="nickname" placeholder="What should friends call you?" />
+    <p class="field-error hidden" id="nameError" role="alert">Add a name so friends know who's who.</p>
+    <span class="field-label" id="avatarLabel">Character</span>
+    <div class="avatar-grid" id="avatarPicker" role="radiogroup" aria-labelledby="avatarLabel"></div>
+    <button class="btn btn-primary btn-block btn-lg" id="btnWelcomeDone" type="button">Continue</button>
+    <p class="auth-hint hidden" id="authHint">Have an account? <button class="link" id="btnSignInHint" type="button">Sign in</button> to bring your record and friends.</p>
+  </div>
+</main>
 
-    <section class="home-card home-start" aria-labelledby="startTitle">
-      <h2 class="home-title" id="startTitle">Start a table</h2>
-      <div class="game-choice" role="radiogroup" aria-label="Game">
-        <button type="button" class="game-option selected" role="radio" aria-checked="true" data-game="judgement">
-          <span class="game-option-icon" aria-hidden="true">⚖️</span>
-          <span class="game-option-body">
-            <span class="game-option-name">Judgement</span>
-            <span class="game-option-desc">Bid on your hand, call trump, then hit your target.</span>
-          </span>
-        </button>
-        <button type="button" class="game-option" role="radio" aria-checked="false" data-game="dehla">
-          <span class="game-option-icon game-option-ten" aria-hidden="true">10<span>♠</span></span>
-          <span class="game-option-body">
-            <span class="game-option-name">Dehla Pakad</span>
-            <span class="game-option-desc">Win the tricks that hold the four 10s.</span>
-          </span>
-        </button>
-        <button type="button" class="game-option" role="radio" aria-checked="false" data-game="spades">
-          <span class="game-option-icon" aria-hidden="true">♠️</span>
-          <span class="game-option-body">
-            <span class="game-option-name">Spades</span>
-            <span class="game-option-desc">Bid your tricks or go Nil. Spades are always trump; watch your bags.</span>
-          </span>
-        </button>
-        <button type="button" class="game-option" role="radio" aria-checked="false" data-game="hearts">
-          <span class="game-option-icon" aria-hidden="true">♥️</span>
-          <span class="game-option-body">
-            <span class="game-option-name">Hearts</span>
-            <span class="game-option-desc">Every player for themselves. Dodge hearts and the Q♠, or shoot the moon.</span>
-          </span>
-        </button>
-        <button type="button" class="game-option" role="radio" aria-checked="false" data-game="bridge">
-          <span class="game-option-icon" aria-hidden="true">🌉</span>
-          <span class="game-option-body">
-            <span class="game-option-name">Bridge</span>
-            <span class="game-option-desc">Bid a contract with your partner, then make it with the dummy face up.</span>
-          </span>
-        </button>
-        <button type="button" class="game-option" role="radio" aria-checked="false" data-game="badam">
-          <span class="game-option-icon game-option-ten" aria-hidden="true">7<span class="suit-red">♥</span></span>
-          <span class="game-option-body">
-            <span class="game-option-name">Badam Satti</span>
-            <span class="game-option-desc">2–6 players. Build out from the sevens; first to empty their hand wins.</span>
-          </span>
-        </button>
-        <button type="button" class="game-option" role="radio" aria-checked="false" data-game="cabo">
-          <span class="game-option-icon" aria-hidden="true">🃏</span>
-          <span class="game-option-body">
-            <span class="game-option-name">Cabo</span>
-            <span class="game-option-desc">2–6 players. Shed sets and runs to get your hand to 9 or less, then call Cabo.</span>
-          </span>
-        </button>
-        <button type="button" class="game-option" role="radio" aria-checked="false" data-game="teendopaanch">
-          <span class="game-option-icon game-option-ten game-option-325" aria-hidden="true">3·2·5</span>
-          <span class="game-option-body">
-            <span class="game-option-name">Teen Do Paanch</span>
-            <span class="game-option-desc">3 players. Make your 2, 3 or 5 tricks, and pull cards from whoever fell short.</span>
-          </span>
-        </button>
+<!-- ══════════════════════════════════════════════════════════════ HOME -->
+<main id="home" class="screen page">
+  <div class="wide">
+    <div class="hello">
+      <button class="hello-me" id="btnEditProfile" type="button" aria-label="Change your name or character">
+        <span class="av av-lg" id="helloAvatar"></span>
+      </button>
+      <div>
+        <h1 id="helloTitle">Ready to play?</h1>
+        <p class="lead">Start a table for friends, practise against the AI, or join a table with a code.</p>
       </div>
-      <button type="button" class="link-btn" id="btnHowToPlay">How to play Judgement</button>
+    </div>
 
-      <div class="option-row">
-        <span class="field-label" id="lengthLabel">Match length</span>
-        <div class="segmented" role="radiogroup" aria-labelledby="lengthLabel" id="lengthPicker">
-          <button type="button" role="radio" aria-checked="false" data-value="3">Quick · 3</button>
-          <button type="button" role="radio" aria-checked="true" data-value="7" class="selected">Standard · 7</button>
-          <button type="button" role="radio" aria-checked="false" data-value="11">Long · 11</button>
-        </div>
-        <p class="option-help" id="lengthHelp">7 rounds. First team to win 4 takes the match.</p>
-      </div>
-      <div class="option-row hidden" id="playersRow">
-        <span class="field-label" id="playersLabel">Players</span>
-        <div class="segmented" role="radiogroup" aria-labelledby="playersLabel" id="playerPicker"></div>
-      </div>
-      <div class="option-row">
-        <span class="field-label" id="timerLabel">Time per turn</span>
-        <div class="segmented" role="radiogroup" aria-labelledby="timerLabel" id="timerPicker">
-          <button type="button" role="radio" aria-checked="false" data-value="15">15s</button>
-          <button type="button" role="radio" aria-checked="true" data-value="30" class="selected">30s</button>
-          <button type="button" role="radio" aria-checked="false" data-value="60">60s</button>
-        </div>
-      </div>
-
-      <button class="btn btn-primary btn-block" id="btnCreate" type="button">Start a table</button>
-      <div class="home-secondary">
-        <button class="btn btn-secondary" id="btnPractice" type="button">Practice vs AI</button>
-        <button class="btn btn-ghost" id="btnSimulate" type="button">Watch AI play</button>
-      </div>
-    </section>
-
-    <section class="home-card home-join" aria-labelledby="joinTitleHome">
-      <h2 class="home-title" id="joinTitleHome">Join a table</h2>
-      <p class="home-hint">Open the invite link a friend sent, or type their table code.</p>
-      <div class="join-row">
-        <input id="joinCode" type="text" maxlength="6" placeholder="Table code" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Table code" />
-        <button class="btn btn-secondary" id="btnJoin" type="button">Join</button>
-        <button class="btn btn-ghost" id="btnWatch" type="button">Watch</button>
-      </div>
-    </section>
-
+    <div class="actions">
+      <button class="action-card" id="actFriends" type="button">
+        <span class="ac-art ac-friends" aria-hidden="true"></span>
+        <span class="ac-title">Play with friends</span>
+        <span class="ac-sub">Start a table and share the link</span>
+      </button>
+      <button class="action-card" id="actPractice" type="button">
+        <span class="ac-art ac-practice" aria-hidden="true"></span>
+        <span class="ac-title">Practise with AI</span>
+        <span class="ac-sub">Learn a game at your own pace</span>
+      </button>
+      <form class="action-card join-card-home" id="actJoin" novalidate>
+        <span class="ac-art ac-join" aria-hidden="true"></span>
+        <label class="ac-title" for="joinCode">Join a table</label>
+        <span class="join-row">
+          <input id="joinCode" type="text" maxlength="6" placeholder="Code" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+          <button class="btn btn-primary" id="btnJoin" type="submit">Join</button>
+        </span>
+        <button class="link ac-watch" id="btnWatch" type="button">Watch a table instead</button>
+      </form>
+    </div>
     <div id="lobbyError" class="error-msg hidden" role="alert"></div>
-  </main>
-</div>
+  </div>
+</main>
 
-<!-- ═══════════════════════════════════════════════════════ INVITE / JOIN -->
-<div id="joinScreen" class="screen scrollable">
-  <div class="lobby-bg"></div>
-  <main class="join-main">
-    <a class="join-home" href="/"><span aria-hidden="true">♠</span> CardArena</a>
-    <section class="home-card join-card" aria-labelledby="joinTitle">
-      <p class="eyebrow" id="joinEyebrow">You're invited</p>
-      <h1 class="join-title" id="joinTitle">Finding the table…</h1>
-      <p class="join-meta" id="joinMeta"></p>
-      <div id="joinForm" class="hidden">
-        <label class="field-label" for="joinName">Your name</label>
-        <input id="joinName" type="text" maxlength="20" autocomplete="nickname" placeholder="What should friends call you?" />
-        <p class="field-error hidden" id="joinNameError" role="alert">Add your name so friends know who's who.</p>
-        <span class="field-label" id="joinAvatarLabel">Avatar</span>
-        <div class="avatar-grid" id="joinAvatarPicker" role="radiogroup" aria-labelledby="joinAvatarLabel"></div>
-        <button class="btn btn-primary btn-block" id="btnJoinTable" type="button">Take a seat</button>
-      </div>
-      <div class="join-alt">
-        <button class="btn btn-ghost hidden" id="btnJoinWatch" type="button">Watch instead</button>
-        <a class="btn btn-ghost" href="/" id="btnJoinOwn">Start your own table</a>
-      </div>
-      <div id="joinError" class="error-msg hidden" role="alert"></div>
-    </section>
-  </main>
-</div>
+<!-- ══════════════════════════════════════════════════════ CHOOSE A GAME -->
+<main id="games" class="screen page">
+  <div class="wide">
+    <p class="step-label" id="gamesStep">Play with friends</p>
+    <h1>Choose a game</h1>
+    <div class="game-layout">
+      <div class="game-grid" id="gameGrid" role="radiogroup" aria-label="Game"></div>
+      <aside class="game-detail" id="gameDetail" aria-live="polite"></aside>
+    </div>
+  </div>
+</main>
 
-<!-- ═══════════════════════════════════════════════════════ TABLE LOBBY -->
-<div id="waitingRoom" class="screen scrollable">
-  <div class="waiting-bg"></div>
-  <main class="table-lobby">
-    <header class="tl-header">
-      <button class="btn btn-ghost btn-sm" id="btnLeaveWaiting" type="button">← Leave table</button>
-      <div class="tl-title">
-        <h2 id="tlTitle">Your table</h2>
-        <p id="tlMeta"></p>
-      </div>
-    </header>
+<!-- ══════════════════════════════════════════════════════ TABLE OPTIONS -->
+<main id="setup" class="screen page">
+  <div class="narrow">
+    <p class="step-label" id="setupStep">Table options</p>
+    <h1 id="setupTitle">Judgement</h1>
+    <p class="lead" id="setupLead"></p>
 
-    <section class="invite-card" id="inviteCard" aria-labelledby="inviteTitle">
-      <div class="invite-text">
-        <strong id="inviteTitle">Share a link</strong>
-        <span>Anyone with the link can take an open seat.</span>
+    <div class="option-row hidden" id="playersRow">
+      <span class="field-label" id="playersLabel">Players</span>
+      <div class="segmented" role="radiogroup" aria-labelledby="playersLabel" id="playerPicker"></div>
+    </div>
+    <div class="option-row">
+      <span class="field-label" id="lengthLabel">Match length</span>
+      <div class="segmented" role="radiogroup" aria-labelledby="lengthLabel" id="lengthPicker"></div>
+      <p class="option-help" id="lengthHelp"></p>
+    </div>
+    <div class="option-row" id="aiSpeedRow">
+      <span class="field-label" id="aiSpeedLabel">AI players</span>
+      <div class="segmented" role="radiogroup" aria-labelledby="aiSpeedLabel" id="aiSpeedPicker">
+        <button type="button" role="radio" data-value="relaxed">Relaxed</button>
+        <button type="button" role="radio" data-value="normal">Normal</button>
+        <button type="button" role="radio" data-value="quick">Quick</button>
       </div>
-      <div class="invite-link-row">
-        <input id="inviteLink" type="text" readonly aria-label="Invite link" />
-        <button class="btn btn-secondary" id="btnCopyLink" type="button">Copy link</button>
-      </div>
-      <div class="invite-actions">
-        <a class="btn btn-whatsapp" id="btnWhatsApp" target="_blank" rel="noopener">WhatsApp</a>
-        <button class="btn btn-ghost hidden" id="btnShare" type="button">Share…</button>
-        <button class="btn btn-ghost" id="btnShowQR" type="button" aria-expanded="false" aria-controls="inviteQR">QR code</button>
-        <span class="invite-code">Code <strong id="displayRoomCode">------</strong></span>
-      </div>
-      <div class="invite-qr hidden" id="inviteQR"></div>
-    </section>
+      <p class="option-help" id="aiSpeedHelp"></p>
+    </div>
+    <details class="advanced" id="advanced">
+      <summary>Time per turn</summary>
+      <div class="segmented" role="radiogroup" aria-label="Time per turn" id="timerPicker"></div>
+      <p class="option-help" id="timerHelp"></p>
+    </details>
 
-    <section class="friends-invite hidden" id="friendsInvite" aria-labelledby="friendsInviteTitle">
-      <div class="fi-head">
-        <strong id="friendsInviteTitle">Friends</strong>
-        <span>Friends who are online get an invite they can accept in one tap.</span>
-      </div>
-      <ul class="friend-list" id="friendInviteList"></ul>
-    </section>
+    <button class="btn btn-primary btn-block btn-lg" id="btnCreate" type="button">Start</button>
+    <button class="link center" id="btnSetupRules" type="button">How to play</button>
+  </div>
+</main>
 
-    <section class="seat-table" aria-label="Seats">
-      <div class="seat-felt">
-        <span class="seat-felt-icon" id="waitingCenterIcon" aria-hidden="true">⚖️</span>
-        <span class="seat-felt-note" id="teamNote">Partners sit opposite each other.</span>
-      </div>
-      <div class="seat-tile seat-pos-northwest" data-pos="NorthWest"></div>
-      <div class="seat-tile seat-pos-north" data-pos="North"></div>
-      <div class="seat-tile seat-pos-northeast" data-pos="NorthEast"></div>
-      <div class="seat-tile seat-pos-west" data-pos="West"></div>
-      <div class="seat-tile seat-pos-east" data-pos="East"></div>
-      <div class="seat-tile seat-pos-south" data-pos="South"></div>
-    </section>
+<!-- ══════════════════════════════════════════════════ INVITE / JOIN LINK -->
+<main id="joinScreen" class="screen page">
+  <div class="narrow">
+    <p class="step-label" id="joinEyebrow">You're invited</p>
+    <h1 id="joinTitle">Finding the table…</h1>
+    <p class="lead" id="joinMeta"></p>
+    <div id="joinForm" class="hidden">
+      <label class="field-label" for="joinName">Your name</label>
+      <input id="joinName" type="text" maxlength="20" autocomplete="nickname" placeholder="What should friends call you?" />
+      <p class="field-error hidden" id="joinNameError" role="alert">Add a name so friends know who's who.</p>
+      <span class="field-label" id="joinAvatarLabel">Character</span>
+      <div class="avatar-grid" id="joinAvatarPicker" role="radiogroup" aria-labelledby="joinAvatarLabel"></div>
+      <button class="btn btn-primary btn-block btn-lg" id="btnJoinTable" type="button">Take a seat</button>
+    </div>
+    <div class="join-alt">
+      <button class="btn btn-quiet hidden" id="btnJoinWatch" type="button">Watch instead</button>
+      <a class="btn btn-quiet" href="/" id="btnJoinOwn">Start your own table</a>
+    </div>
+    <div id="joinError" class="error-msg hidden" role="alert"></div>
+  </div>
+</main>
 
-    <footer class="tl-footer">
+<!-- ══════════════════════════════════════════════════════════════ LOBBY -->
+<main id="waitingRoom" class="screen page">
+  <div class="wide lobby">
+    <div class="lobby-head">
+      <div>
+        <p class="step-label" id="tlMeta"></p>
+        <h1 id="tlTitle">Your table</h1>
+      </div>
+      <button class="btn btn-quiet btn-sm" id="btnLeaveWaiting" type="button">Leave table</button>
+    </div>
+
+    <div class="lobby-body">
+      <section class="lobby-table" aria-label="Seats">
+        <div class="mini-felt" id="miniFelt">
+          <span class="mini-mark" id="waitingCenterIcon" aria-hidden="true"></span>
+          <span class="mini-note" id="teamNote"></span>
+        </div>
+        <div class="lobby-seats" id="lobbySeats"></div>
+      </section>
+
+      <aside class="lobby-side">
+        <section class="panel-card" id="inviteCard" aria-labelledby="inviteTitle">
+          <h2 id="inviteTitle">Invite players</h2>
+          <p class="muted">Anyone with the link can take an open seat.</p>
+          <div class="invite-link-row">
+            <input id="inviteLink" type="text" readonly aria-label="Invite link" />
+            <button class="btn btn-primary" id="btnCopyLink" type="button">Copy link</button>
+          </div>
+          <div class="invite-actions">
+            <a class="btn btn-quiet btn-sm" id="btnWhatsApp" target="_blank" rel="noopener"><span data-icon="whatsapp"></span>WhatsApp</a>
+            <button class="btn btn-quiet btn-sm hidden" id="btnShare" type="button"><span data-icon="share"></span>Share</button>
+            <button class="btn btn-quiet btn-sm" id="btnShowQR" type="button" aria-expanded="false" aria-controls="inviteQR"><span data-icon="qr"></span>QR code</button>
+          </div>
+          <p class="invite-code">Table code <strong id="displayRoomCode">------</strong></p>
+          <div class="invite-qr hidden" id="inviteQR"></div>
+        </section>
+        <section class="panel-card hidden" id="friendsInvite" aria-labelledby="friendsInviteTitle">
+          <h2 id="friendsInviteTitle">Friends</h2>
+          <ul class="friend-list" id="friendInviteList"></ul>
+        </section>
+      </aside>
+    </div>
+
+    <footer class="lobby-foot">
       <p class="tl-status" id="tlStatus" role="status"></p>
       <div class="tl-actions">
-        <button class="btn btn-ghost" id="btnFillBots" type="button">Fill open seats with AI</button>
-        <button class="btn btn-primary" id="btnStartGame" type="button" disabled>Start game</button>
+        <button class="btn btn-quiet" id="btnFillBots" type="button">Fill seats with AI</button>
+        <button class="btn btn-primary btn-lg" id="btnStartGame" type="button" disabled>Start game</button>
       </div>
     </footer>
     <div id="waitingError" class="error-msg hidden" role="alert"></div>
-  </main>
-</div>
+  </div>
+</main>
 
-<!-- ═══════════════════════════════════════════════════ DESKTOP GAME TABLE -->
-<div id="gameTable" class="screen">
-  <div class="game-left">
-    <div class="table-toolbar">
-      <span class="spectator-pill hidden" id="spectatorPill">Watching</span>
-      <button class="icon-btn" type="button" data-open-rules aria-label="How to play" title="How to play">?</button>
-      <button class="icon-btn" type="button" data-open-settings aria-label="Table settings" title="Table settings">⚙</button>
-      <button class="icon-btn icon-btn-text" id="btnLeaveGame" type="button">Leave</button>
+<!-- ══════════════════════════════════════════════════════════════ TABLE -->
+<main id="table" class="screen table-screen" aria-label="Card table">
+  <header class="tbar">
+    <button class="icon-btn" id="btnLeaveGame" type="button" aria-label="Leave table" data-icon="leave"></button>
+    <div class="tbar-title">
+      <span class="tbar-mark" id="tMark" aria-hidden="true"></span>
+      <span class="tbar-text"><strong id="tGame">Judgement</strong><span id="tRound"></span></span>
     </div>
-    <div class="table-wrapper">
-      <div class="table-scene">
-        <div class="player-zone zone-northwest" id="zoneNorthWest" data-dir="NorthWest"></div>
-        <div class="player-zone zone-north" id="zoneNorth" data-dir="North"></div>
-        <div class="player-zone zone-northeast" id="zoneNorthEast" data-dir="NorthEast"></div>
-        <div class="player-zone zone-west" id="zoneWest" data-dir="West"></div>
-        <div class="player-zone zone-east" id="zoneEast" data-dir="East"></div>
-        <div class="player-zone zone-south" id="zoneSouth" data-dir="South"></div>
-        <div class="dummy-hand hidden" id="dummyHand" aria-label="Dummy's cards"></div>
-        <div class="felt-table" id="feltTable">
-          <div class="opponent-hand hand-north" id="handNorth"></div>
-          <div class="opponent-hand hand-west" id="handWest"></div>
-          <div class="opponent-hand hand-east" id="handEast"></div>
-          <div class="trick-area" id="trickArea">
-            <div class="trick-slot trick-north" id="trickNorth"></div>
-            <div class="trick-slot trick-west" id="trickWest"></div>
-            <div class="trick-slot trick-center" id="trickCenter"><span class="center-suit" aria-hidden="true">♠</span></div>
-            <div class="trick-slot trick-east" id="trickEast"></div>
-            <div class="trick-slot trick-south" id="trickSouth"></div>
-          </div>
-          <div class="center-board hidden" id="centerBoard"></div>
-          <div class="table-banner hidden" id="tableBanner" role="status"></div>
-          <div class="action-sheet hidden" id="actionSheet" role="dialog" aria-labelledby="actionTitle"></div>
-        </div>
+    <span class="spectator-pill hidden" id="spectatorPill">Watching</span>
+    <button class="score-pill" id="btnScores" type="button" aria-controls="side" aria-expanded="false"></button>
+    <div class="tbar-tools">
+      <button class="icon-btn" id="btnChat" type="button" aria-label="Reactions and chat" aria-expanded="false" data-icon="chat"></button>
+      <button class="icon-btn" type="button" data-open-rules aria-label="How to play" data-icon="help"></button>
+      <button class="icon-btn" type="button" data-open-settings aria-label="Settings" data-icon="settings"></button>
+    </div>
+  </header>
+
+  <div class="tmain">
+    <div class="play">
+      <div class="stage" id="stage">
+        <div class="felt" id="felt"><div class="felt-center" id="feltCenter"></div></div>
+        <div class="seats" id="seats"></div>
+        <div class="fly-layer" id="flyLayer" aria-hidden="true"></div>
       </div>
-    </div>
-    <div class="turn-line" id="turnIndicator" role="status" aria-live="polite"></div>
-    <div class="game-bar hidden" id="gameBar"></div>
-    <div class="hand-area" id="handSouth" aria-label="Your hand"></div>
-    <div class="deal-overlay hidden" id="dealOverlay">
-      <div class="deal-deck" id="dealDeck">
-        <div class="dc"></div><div class="dc"></div><div class="dc"></div>
-        <div class="dc"></div><div class="dc"></div><div class="dc"></div>
+      <div class="dock" id="dock">
+        <p class="turn-hint" id="turnHint" role="status" aria-live="polite"></p>
+        <div class="panel hidden" id="panel"></div>
       </div>
-      <div class="deal-pile dp-n"></div>
-      <div class="deal-pile dp-w"></div>
-      <div class="deal-pile dp-e"></div>
-      <div class="deal-pile dp-s"></div>
-      <div class="deal-label" id="dealLabel">Shuffling…</div>
+      <div class="hand" id="hand" aria-label="Your hand"></div>
     </div>
+
+    <aside class="side" id="side" aria-label="Scores and moves">
+      <div class="side-head">
+        <h2>Scores</h2>
+        <button class="icon-btn side-close" id="btnSideClose" type="button" aria-label="Close" data-icon="close"></button>
+      </div>
+      <div class="scoreboard" id="scoreBoard"></div>
+      <section class="side-block">
+        <h3 id="roundTitle">Round</h3>
+        <div id="roundInfo"></div>
+      </section>
+      <section class="side-block side-log">
+        <h3>Last moves</h3>
+        <ol class="move-log" id="moveLog"></ol>
+      </section>
+    </aside>
   </div>
 
-  <aside class="game-sidebar" aria-label="Scores">
-    <div class="hud-scores">
-      <div class="score-team team-ns"><span class="team-label" id="teamLabelNS">North / South</span><span class="team-score" id="scoreNS">0</span></div>
-      <div class="score-divider">vs</div>
-      <div class="score-team team-ew"><span class="team-label" id="teamLabelEW">East / West</span><span class="team-score" id="scoreEW">0</span></div>
-      <ol class="solo-scores hidden" id="soloScores" aria-label="Scores"></ol>
-      <p class="score-goal" id="scoreGoal"></p>
-    </div>
-
-    <div class="round-card" id="roundCard">
-      <div class="rc-head">
-        <span id="roundLabel">Round 1</span>
-        <span class="rc-trump" id="trumpLabel"></span>
-      </div>
-      <div class="rc-progress" id="roundProgress"></div>
-      <p class="rc-note" id="roundNote"></p>
-      <div class="rc-actions">
-        <button class="btn btn-ghost btn-sm" id="btnLastTrick" type="button" disabled>Last trick</button>
-        <button class="btn btn-ghost btn-sm" type="button" data-open-rules>How to play</button>
-      </div>
-    </div>
-
-    <div class="chat-panel">
-      <div class="reactions-panel" role="group" aria-label="Reactions">
-        <button class="reaction-btn" data-reaction="laugh" type="button" aria-label="Laugh">😂</button>
-        <button class="reaction-btn" data-reaction="cry" type="button" aria-label="Cry">😢</button>
-        <button class="reaction-btn" data-reaction="well_played" type="button" aria-label="Well played">👏</button>
-        <button class="reaction-btn" data-reaction="angry" type="button" aria-label="Angry">😠</button>
-        <button class="reaction-btn" data-reaction="fire" type="button" aria-label="On fire">🔥</button>
-      </div>
-      <div class="phrase-panel" role="group" aria-label="Quick chat"></div>
-      <p class="chat-tip">Tip: click a player's avatar to send them a reaction.</p>
-    </div>
-  </aside>
-</div>
-
-<!-- ═══════════════════════════════════════════════════ MOBILE GAME SCREEN -->
-<div id="mobileGame" class="screen">
-  <div class="m-header">
-    <div class="m-team-info">
-      <span class="m-team-label" id="m-teamLabelNS">NS</span>
-      <span class="m-score" id="m-scoreNS">0</span>
-    </div>
-    <div class="m-center-info">
-      <span class="m-round-badge" id="m-roundLabel">Round 1</span>
-      <span class="m-trump" id="m-trumpLabel"></span>
-    </div>
-    <div class="m-team-info m-team-ew">
-      <span class="m-team-label" id="m-teamLabelEW">EW</span>
-      <span class="m-score" id="m-scoreEW">0</span>
-    </div>
-    <button class="m-icon-btn" type="button" data-open-rules aria-label="How to play">?</button>
-    <button class="m-icon-btn" type="button" data-open-settings aria-label="Table settings">⚙</button>
-    <button class="m-icon-btn" id="m-btnLeaveGame" type="button" aria-label="Leave table">✕</button>
+  <div class="chat-pop hidden" id="chatPop" role="dialog" aria-label="Reactions and chat">
+    <div class="reaction-row" id="reactionRow"></div>
+    <div class="phrase-panel" id="phrasePanel"></div>
+    <p class="muted small">Tip: tap a player to send them a reaction.</p>
   </div>
+  <div class="reconnect hidden" id="reconnectBar" role="status">Reconnecting…</div>
+</main>
 
-  <div class="m-status-bar" id="m-roundProgress"></div>
-
-  <div class="m-game-area">
-    <div class="m-top-row">
-      <div class="m-player-zone m-corner-zone" id="m-zoneNorthWest" data-dir="NorthWest"></div>
-      <div class="m-player-zone" id="m-zoneNorth" data-dir="North"></div>
-      <div class="m-player-zone m-corner-zone" id="m-zoneNorthEast" data-dir="NorthEast"></div>
-    </div>
-    <div class="dummy-hand hidden" id="m-dummyHand" aria-label="Dummy's cards"></div>
-    <div class="m-middle-row">
-      <div class="m-side-zone" id="m-zoneWest" data-dir="West"></div>
-      <div class="m-felt" id="m-feltTable">
-        <div class="trick-area m-trick-area" id="m-trickArea">
-          <div class="trick-slot trick-north" id="m-trickNorth"></div>
-          <div class="trick-slot trick-west"  id="m-trickWest"></div>
-          <div class="trick-slot trick-center" id="m-trickCenter"><span class="center-suit" aria-hidden="true">♠</span></div>
-          <div class="trick-slot trick-east"  id="m-trickEast"></div>
-          <div class="trick-slot trick-south" id="m-trickSouth"></div>
-        </div>
-        <div class="center-board hidden" id="m-centerBoard"></div>
-        <div class="table-banner hidden" id="m-tableBanner" role="status"></div>
-        <div class="action-sheet hidden" id="m-actionSheet" role="dialog" aria-labelledby="actionTitle"></div>
-      </div>
-      <div class="m-side-zone" id="m-zoneEast" data-dir="East"></div>
-    </div>
-    <div class="m-player-zone m-self-zone" id="m-zoneSouth" data-dir="South"></div>
-  </div>
-
-  <div class="turn-line m-turn-line" id="m-turnIndicator" role="status" aria-live="polite"></div>
-  <div class="game-bar hidden" id="m-gameBar"></div>
-  <div class="m-hand-area" id="m-handSouth" aria-label="Your hand"></div>
-
-  <div class="m-footer">
-    <div class="m-footer-row">
-      <button class="m-react-toggle" id="m-reactToggle" type="button" aria-expanded="false" aria-controls="m-reactionsInner">React &amp; chat</button>
-      <button class="m-react-toggle" id="m-btnLastTrick" type="button" disabled>Last trick</button>
-    </div>
-    <div class="m-reactions-inner" id="m-reactionsInner">
-      <div class="reactions-row">
-        <button class="reaction-btn" data-reaction="laugh" type="button" aria-label="Laugh">😂</button>
-        <button class="reaction-btn" data-reaction="cry" type="button" aria-label="Cry">😢</button>
-        <button class="reaction-btn" data-reaction="well_played" type="button" aria-label="Well played">👏</button>
-        <button class="reaction-btn" data-reaction="angry" type="button" aria-label="Angry">😠</button>
-        <button class="reaction-btn" data-reaction="fire" type="button" aria-label="On fire">🔥</button>
-      </div>
-      <div class="phrase-panel" role="group" aria-label="Quick chat"></div>
-    </div>
-  </div>
-
-  <div class="deal-overlay hidden" id="m-dealOverlay">
-    <div class="deal-deck" id="m-dealDeck">
-      <div class="dc"></div><div class="dc"></div><div class="dc"></div>
-      <div class="dc"></div><div class="dc"></div><div class="dc"></div>
-    </div>
-    <div class="deal-pile dp-n"></div>
-    <div class="deal-pile dp-w"></div>
-    <div class="deal-pile dp-e"></div>
-    <div class="deal-pile dp-s"></div>
-    <div class="deal-label" id="m-dealLabel">Shuffling…</div>
-  </div>
-</div>
-
-<!-- ═══════════════════════════════════════════════════════════ OVERLAYS -->
-<div id="roundEndModal" class="modal modal-light hidden" role="dialog" aria-modal="true" aria-labelledby="roundEndTitle">
+<!-- ══════════════════════════════════════════════════════════ OVERLAYS -->
+<div id="roundEndModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="roundEndTitle">
   <div class="modal-backdrop"></div>
-  <div class="modal-box round-end-box">
-    <p class="eyebrow" id="roundEndEyebrow">Round 1</p>
-    <h3 id="roundEndTitle">Round over</h3>
-    <div class="round-scores" id="roundScores"></div>
-    <div class="round-end-footer">
-      <span class="round-next" id="roundNextCountdown"></span>
-      <button class="btn btn-primary" id="btnReady" type="button">Ready</button>
+  <div class="modal-box result-box">
+    <p class="step-label" id="roundEndEyebrow">Round 1</p>
+    <h2 id="roundEndTitle">Round over</h2>
+    <div class="result-body" id="roundScores"></div>
+    <div class="result-foot">
+      <span class="muted" id="roundNextCountdown"></span>
+      <button class="btn btn-primary btn-lg" id="btnReady" type="button">Next round</button>
     </div>
   </div>
 </div>
 
 <div id="gameOverModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="gameOverTitle">
   <div class="modal-backdrop"></div>
-  <div class="modal-box game-over-box">
-    <div class="trophy" id="gameOverEmoji" aria-hidden="true">🏆</div>
+  <div class="modal-box result-box game-over-box">
+    <div class="go-art" id="gameOverArt" aria-hidden="true"></div>
     <h2 id="gameOverTitle">Match over</h2>
-    <p class="game-over-sub" id="gameOverSub"></p>
-    <div class="final-scores" id="finalScores"></div>
+    <p class="muted" id="gameOverSub"></p>
+    <div class="podium" id="finalScores"></div>
     <div class="game-over-record hidden" id="gameOverRecord"></div>
-    <div class="game-over-actions">
-      <button class="btn btn-primary" id="btnRematch" type="button">Rematch</button>
-      <button class="btn btn-secondary" id="btnSwapRematch" type="button">Rematch, swap partners</button>
-      <button class="btn btn-ghost" id="btnPlayAgain" type="button">Leave table</button>
+    <div class="go-actions">
+      <button class="btn btn-primary btn-lg" id="btnRematch" type="button">Play again</button>
+      <button class="btn btn-quiet" id="btnSwapRematch" type="button">Play again, swap partners</button>
+      <button class="btn btn-quiet" id="btnPlayAgain" type="button">Leave table</button>
     </div>
   </div>
 </div>
 
-<div id="lastTrickModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="lastTrickTitle">
+<div id="rulesModal" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="rulesTitle">
   <div class="modal-backdrop" data-close-modal></div>
-  <div class="modal-box last-trick-box">
-    <button class="modal-close" type="button" data-close-modal aria-label="Close">✕</button>
-    <h3 id="lastTrickTitle">Last trick</h3>
-    <p class="modal-sub" id="lastTrickSub"></p>
-    <div class="last-trick-cards" id="lastTrickCards"></div>
+  <div class="sheet-box">
+    <div class="sheet-head">
+      <span class="sheet-mark" id="rulesMark" aria-hidden="true"></span>
+      <h2 id="rulesTitle">How to play</h2>
+      <button class="icon-btn" type="button" data-close-modal aria-label="Close" data-icon="close"></button>
+    </div>
+    <div class="rules-body" id="rulesBody"></div>
   </div>
 </div>
 
-<div id="rulesModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rulesTitle">
+<div id="settingsModal" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
   <div class="modal-backdrop" data-close-modal></div>
-  <div class="modal-box rules-box">
-    <button class="modal-close" type="button" data-close-modal aria-label="Close">✕</button>
-    <h3 id="rulesTitle">How to play</h3>
-    <div class="segmented rules-tabs" role="tablist" aria-label="Game">
-      <button type="button" role="tab" data-rules="judgement" aria-selected="true" class="selected">Judgement</button>
-      <button type="button" role="tab" data-rules="dehla" aria-selected="false">Dehla Pakad</button>
-      <button type="button" role="tab" data-rules="spades" aria-selected="false">Spades</button>
-      <button type="button" role="tab" data-rules="hearts" aria-selected="false">Hearts</button>
-      <button type="button" role="tab" data-rules="bridge" aria-selected="false">Bridge</button>
-      <button type="button" role="tab" data-rules="badam" aria-selected="false">Badam Satti</button>
-      <button type="button" role="tab" data-rules="cabo" aria-selected="false">Cabo</button>
-      <button type="button" role="tab" data-rules="teendopaanch" aria-selected="false">Teen Do Paanch</button>
+  <div class="sheet-box">
+    <div class="sheet-head">
+      <h2 id="settingsTitle">Settings</h2>
+      <button class="icon-btn" type="button" data-close-modal aria-label="Close" data-icon="close"></button>
     </div>
-    <div class="rules-body" id="rulesBody" role="tabpanel"></div>
-  </div>
-</div>
-
-<div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
-  <div class="modal-backdrop" data-close-modal></div>
-  <div class="modal-box settings-box">
-    <button class="modal-close" type="button" data-close-modal aria-label="Close">✕</button>
-    <h3 id="settingsTitle">Table settings</h3>
-    <div class="setting-row">
-      <label for="setMusic">Background music</label>
-      <input type="checkbox" id="setMusic" class="switch" />
-    </div>
-    <div class="setting-row">
-      <label for="setSfx">Sound effects</label>
-      <input type="checkbox" id="setSfx" class="switch" />
-    </div>
-    <div class="setting-row">
-      <label for="setVibrate">Vibrate on your turn</label>
-      <input type="checkbox" id="setVibrate" class="switch" />
-    </div>
-    <div class="setting-block">
-      <span class="field-label" id="feltLabel">Table colour</span>
-      <div class="swatches" role="radiogroup" aria-labelledby="feltLabel" id="feltPicker">
-        <button type="button" role="radio" data-value="green" class="swatch felt-green" aria-label="Green"></button>
-        <button type="button" role="radio" data-value="blue" class="swatch felt-blue" aria-label="Blue"></button>
-        <button type="button" role="radio" data-value="maroon" class="swatch felt-maroon" aria-label="Maroon"></button>
-        <button type="button" role="radio" data-value="charcoal" class="swatch felt-charcoal" aria-label="Charcoal"></button>
-      </div>
-    </div>
-    <div class="setting-block">
+    <div class="settings-body">
+      <h3>Sound</h3>
+      <div class="setting-row"><label for="setSfx">Card sounds</label><input type="checkbox" id="setSfx" class="switch" /></div>
+      <div class="setting-row"><label for="setMusic">Background music</label><input type="checkbox" id="setMusic" class="switch" /></div>
+      <div class="setting-row"><label for="setVibrate">Vibrate on your turn</label><input type="checkbox" id="setVibrate" class="switch" /></div>
+      <h3>Table</h3>
+      <span class="field-label" id="feltLabel">Felt</span>
+      <div class="swatches" role="radiogroup" aria-labelledby="feltLabel" id="feltPicker"></div>
       <span class="field-label" id="backLabel">Card back</span>
-      <div class="swatches" role="radiogroup" aria-labelledby="backLabel" id="backPicker">
-        <button type="button" role="radio" data-value="indigo" class="swatch back-indigo" aria-label="Indigo stripes"></button>
-        <button type="button" role="radio" data-value="ruby" class="swatch back-ruby" aria-label="Ruby diamonds"></button>
-        <button type="button" role="radio" data-value="teal" class="swatch back-teal" aria-label="Teal dots"></button>
-        <button type="button" role="radio" data-value="gold" class="swatch back-gold" aria-label="Gold checks"></button>
-      </div>
+      <div class="swatches backs" role="radiogroup" aria-labelledby="backLabel" id="backPicker"></div>
+      <h3>Cards</h3>
+      <div class="setting-row"><label for="setFourColour">Four-colour suits <span class="muted small">(blue diamonds, green clubs)</span></label><input type="checkbox" id="setFourColour" class="switch" /></div>
+      <div class="setting-row"><label for="setLargeCards">Larger cards</label><input type="checkbox" id="setLargeCards" class="switch" /></div>
+      <div class="setting-row"><label for="setAutoPass">Pass automatically in Badam Satti when nothing fits</label><input type="checkbox" id="setAutoPass" class="switch" /></div>
     </div>
   </div>
 </div>
@@ -529,35 +358,24 @@
 <div id="friendsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="friendsTitle">
   <div class="modal-backdrop" data-close-modal></div>
   <div class="modal-box friends-box">
-    <button class="modal-close" type="button" data-close-modal aria-label="Close">✕</button>
-    <h3 id="friendsTitle">Friends</h3>
+    <button class="icon-btn modal-close" type="button" data-close-modal aria-label="Close" data-icon="close"></button>
+    <h2 id="friendsTitle">Friends</h2>
     <div class="segmented friends-tabs" role="tablist" aria-label="Friends">
       <button type="button" role="tab" id="tabLeaderboard" data-friends-tab="leaderboard" aria-selected="true" aria-controls="friendsLeaderboard" class="selected">Leaderboard</button>
       <button type="button" role="tab" id="tabFriends" data-friends-tab="friends" aria-selected="false" aria-controls="friendsPanel">Friends <span class="count-badge inline hidden" id="friendTabBadge"></span></button>
     </div>
-
     <div id="friendsLeaderboard" role="tabpanel" aria-labelledby="tabLeaderboard">
-      <div class="segmented lb-games" role="radiogroup" aria-label="Game">
-        <button type="button" role="radio" data-lb-game="judgement" aria-checked="true" class="selected">Judgement</button>
-        <button type="button" role="radio" data-lb-game="dehla" aria-checked="false">Dehla Pakad</button>
-        <button type="button" role="radio" data-lb-game="spades" aria-checked="false">Spades</button>
-        <button type="button" role="radio" data-lb-game="hearts" aria-checked="false">Hearts</button>
-        <button type="button" role="radio" data-lb-game="bridge" aria-checked="false">Bridge</button>
-        <button type="button" role="radio" data-lb-game="badam" aria-checked="false">Badam Satti</button>
-        <button type="button" role="radio" data-lb-game="cabo" aria-checked="false">Cabo</button>
-        <button type="button" role="radio" data-lb-game="teendopaanch" aria-checked="false">Teen Do Paanch</button>
-      </div>
+      <div class="segmented lb-games" role="radiogroup" aria-label="Game" id="lbGames"></div>
       <ol class="leaderboard" id="leaderboardList"></ol>
-      <p class="lb-note" id="leaderboardNote">Only you and your friends appear here.</p>
+      <p class="lb-note muted" id="leaderboardNote">Only you and your friends appear here.</p>
     </div>
-
     <div id="friendsPanel" role="tabpanel" aria-labelledby="tabFriends" hidden>
       <div class="friend-code-card">
         <div>
           <span class="field-label">Your friend code</span>
           <strong class="friend-code" id="myFriendCode">······</strong>
         </div>
-        <button class="btn btn-secondary btn-sm" id="btnCopyFriendLink" type="button">Copy invite link</button>
+        <button class="btn btn-quiet btn-sm" id="btnCopyFriendLink" type="button">Copy invite link</button>
       </div>
       <form class="add-friend" id="addFriendForm" novalidate>
         <label class="field-label" for="addFriendCode">Add a friend by code</label>
@@ -566,49 +384,22 @@
           <button class="btn btn-primary" type="submit" id="btnAddFriend">Send request</button>
         </div>
       </form>
-      <section class="friend-section" id="incomingSection">
-        <h4>Friend requests</h4>
-        <ul class="friend-list" id="incomingList"></ul>
-      </section>
-      <section class="friend-section">
-        <h4>Your friends</h4>
-        <ul class="friend-list" id="friendsList"></ul>
-      </section>
-      <section class="friend-section" id="recentSection">
-        <h4>Played with recently</h4>
-        <ul class="friend-list" id="recentList"></ul>
-      </section>
-      <section class="friend-section" id="outgoingSection">
-        <h4>Waiting for a reply</h4>
-        <ul class="friend-list" id="outgoingList"></ul>
-      </section>
+      <section class="friend-section" id="incomingSection"><h3>Friend requests</h3><ul class="friend-list" id="incomingList"></ul></section>
+      <section class="friend-section"><h3>Your friends</h3><ul class="friend-list" id="friendsList"></ul></section>
+      <section class="friend-section" id="recentSection"><h3>Played with recently</h3><ul class="friend-list" id="recentList"></ul></section>
+      <section class="friend-section" id="outgoingSection"><h3>Waiting for a reply</h3><ul class="friend-list" id="outgoingList"></ul></section>
     </div>
     <div id="friendsError" class="error-msg hidden" role="alert"></div>
-  </div>
-</div>
-
-<div class="reaction-picker hidden" id="reactionPicker" role="menu" aria-label="Send a reaction"></div>
-
-<div class="invite-pop hidden" id="invitePop" role="alertdialog" aria-labelledby="invitePopTitle" aria-describedby="invitePopMeta">
-  <span id="invitePopAvatar" aria-hidden="true"></span>
-  <div class="ip-body">
-    <strong id="invitePopTitle"></strong>
-    <span id="invitePopMeta"></span>
-  </div>
-  <div class="ip-actions">
-    <button class="btn btn-primary btn-sm" id="btnInviteJoin" type="button">Join</button>
-    <button class="btn btn-ghost btn-sm" id="btnInviteDismiss" type="button">Not now</button>
   </div>
 </div>
 
 <div id="authModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="authTitle">
   <div class="modal-backdrop" data-auth-close></div>
   <div class="modal-box auth-box">
-    <button class="auth-close" type="button" data-auth-close aria-label="Close">✕</button>
-
+    <button class="icon-btn auth-close" type="button" data-auth-close aria-label="Close" data-icon="close"></button>
     <div id="authStepChoose">
-      <h3 id="authTitle">Sign In</h3>
-      <p class="auth-sub">Keep your name, avatar, match record and friends on any device. No password needed.</p>
+      <h2 id="authTitle">Sign in</h2>
+      <p class="muted">Keep your name, character, match record and friends on any device. No password needed.</p>
       <div class="auth-providers" id="authProviders">
         <a class="auth-provider hidden" id="authGoogle" href="/api/auth/oauth/google/start">
           <svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
@@ -626,30 +417,46 @@
         <button class="btn btn-primary" type="submit" id="authEmailSubmit">Email me a code</button>
       </form>
     </div>
-
     <div id="authStepCode" class="hidden">
-      <h3>Check Your Email</h3>
-      <p class="auth-sub">We sent a 6-digit code to <strong id="authEmailEcho"></strong>. It expires in 10 minutes.</p>
+      <h2>Check your email</h2>
+      <p class="muted">We sent a 6-digit code to <strong id="authEmailEcho"></strong>. It expires in 10 minutes.</p>
       <form class="auth-form" id="authCodeForm" novalidate>
         <label for="authCode">Sign-in code</label>
         <input id="authCode" class="auth-code-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" />
-        <button class="btn btn-primary" type="submit" id="authCodeSubmit">Sign In</button>
+        <button class="btn btn-primary" type="submit" id="authCodeSubmit">Sign in</button>
       </form>
       <div class="auth-links">
-        <button class="auth-link" type="button" id="authResend">Resend code</button>
-        <button class="auth-link" type="button" id="authChangeEmail">Use a different email</button>
+        <button class="link" type="button" id="authResend">Resend code</button>
+        <button class="link" type="button" id="authChangeEmail">Use a different email</button>
       </div>
     </div>
-
     <div id="authError" class="error-msg hidden" role="alert"></div>
   </div>
 </div>
 
+<div class="reaction-picker hidden" id="reactionPicker" role="menu" aria-label="Send a reaction"></div>
+
+<div class="invite-pop hidden" id="invitePop" role="alertdialog" aria-labelledby="invitePopTitle" aria-describedby="invitePopMeta">
+  <span id="invitePopAvatar" aria-hidden="true"></span>
+  <div class="ip-body">
+    <strong id="invitePopTitle"></strong>
+    <span id="invitePopMeta"></span>
+  </div>
+  <div class="ip-actions">
+    <button class="btn btn-primary btn-sm" id="btnInviteJoin" type="button">Join</button>
+    <button class="btn btn-quiet btn-sm" id="btnInviteDismiss" type="button">Not now</button>
+  </div>
+</div>
+
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="srLive" class="sr-only" aria-live="polite"></div>
 <div id="reactionsLayer" class="reactions-layer" aria-hidden="true"></div>
 
 <script src="/socket.io/socket.io.js"></script>
+<script src="/js/art.js"></script>
+<script src="/js/rules.js"></script>
 <script src="/js/client.js"></script>
+<script src="/js/table.js"></script>
 <script src="/js/account.js"></script>
 </body>
 </html>
