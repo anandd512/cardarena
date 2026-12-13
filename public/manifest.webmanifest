@@ -1,7 +1,7 @@
 {
   "name": "CardArena",
   "short_name": "CardArena",
-  "description": "Taash night, online. Eight card games with friends or AI.",
+  "description": "CardArena: eight card games to play with friends or against AI.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

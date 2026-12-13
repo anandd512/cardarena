@@ -118,7 +118,8 @@ function seatStagePos(seat, state) {
 /** Where a seat's card lands in the middle of the felt (percent of the felt). */
 function trickPos(seat, state) {
   const { deg } = seatAngle(seat, state.players.length);
-  return onEllipse(deg, 22, 25, 50, 50);
+  // Close to the middle: the cards are large, and must stay clear of the seats.
+  return window.innerWidth <= 640 ? onEllipse(deg, 15, 16, 50, 50) : onEllipse(deg, 17, 11, 50, 56);
 }
 
 function seatRect(seat) {
@@ -367,9 +368,9 @@ function renderCenter(state, force) {
   const cards = trick.filter((t) => t.card && !t.card.hidden).map((t) => {
     const pos = trickPos(t.seat, state);
     const rot = ((t.seat * 7) % 11) - 5;
-    return `<div class="card tcard${winner === t.seat ? ' winner' : ''}" data-id="${cid(t.card)}" data-from="${t.seat}" style="left:${pos.x}%;top:${pos.y}%;--rot:${rot}deg" role="img" aria-label="${escapeHTML(seatName(state, t.seat))}: ${escapeHTML(cardName(t.card))}">${Art.card(t.card)}</div>`;
+    return `<div class="card tcard${winner === t.seat ? ' winner' : ''}" data-id="${cid(t.card)}" data-from="${t.seat}" style="left:${pos.x}%;top:${pos.y}%;--rot:${rot}deg" role="img" aria-label="${escapeHTML(seatName(state, t.seat))}: ${escapeHTML(cardName(t.card))}">${Art.card(t.card, true)}</div>`;
   }).join('');
-  center.innerHTML = `${label ? `<div class="center-label">${label}</div>` : ''}${cards}`;
+  center.innerHTML = `${label ? `<div class="center-label corner">${label}</div>` : ''}${cards}`;
   animateNewCards(center, (el) => Number(el.dataset.from));
   if (winner !== null && winner !== undefined) {
     // Sweep the trick to whoever won it.
@@ -428,7 +429,7 @@ function renderBadam(state, center, force) {
   // apart and are ringed in gold; the cards between them fold into a dimmer fan.
   const cell = (suit, v, cls) => {
     const id = `${BADAM_RANK[v]}_${suit}`;
-    return `<span class="lc ${cls}"><span class="card" data-id="${id}" role="img" aria-label="${escapeHTML(cardName(cardFromId(id)))}">${Art.card(cardFromId(id))}</span></span>`;
+    return `<span class="lc ${cls}"><span class="card" data-id="${id}" role="img" aria-label="${escapeHTML(cardName(cardFromId(id)))}">${Art.card(cardFromId(id), true)}</span></span>`;
   };
   const lanes = SUITS_ORDER.map((suit) => {
     const row = layout[suit];
@@ -452,7 +453,7 @@ function renderBadam(state, center, force) {
 /**
  * Lanes keep clear of the seats above and below them (their names and card counts),
  * then cards are as large as a lane allows while the longest run still fits across.
- * In units of --lw: two ghosts, two end cards, and a middle fan of up to 1 + 10 × 0.38.
+ * In units of --lw: two ghosts, two end cards, and a middle fan of up to 1 + 10 × 0.32.
  */
 function sizeLanes(center) {
   const lanes = center.querySelector('.lanes');
@@ -477,9 +478,9 @@ function sizeLanes(center) {
   lanes.style.top = `${top - box.top}px`;
   lanes.style.bottom = `${box.bottom - bottom}px`;
   const height = bottom - top;
-  const byHeight = ((height / 4) * 0.9) / 1.4;
-  const byWidth = (lanes.clientWidth - 70) / 8.9;
-  lanes.style.setProperty('--lw', `${Math.max(18, Math.min(byHeight, byWidth, 70))}px`);
+  const byHeight = ((height / 4) * 0.97) / 1.4;
+  const byWidth = (lanes.clientWidth - 70) / 8.3;
+  lanes.style.setProperty('--lw', `${Math.max(20, Math.min(byHeight, byWidth, 84))}px`);
 }
 window.addEventListener('resize', () => sizeLanes(byId('feltCenter')));
 
@@ -496,7 +497,7 @@ function renderCabo(state, center, force) {
   const pile = d ? d.cards.map((c) => {
     const id = cid(c);
     const can = ready && takeable.has(id);
-    return `<div class="card take${can ? ' can' : ''}${takeable.has(id) ? '' : ' buried'}" data-id="${id}" ${can ? `role="button" tabindex="0" data-take="${id}" aria-label="Take ${escapeHTML(cardName(c))}"` : `role="img" aria-label="${escapeHTML(cardName(c))}"`}>${Art.card(c)}</div>`;
+    return `<div class="card take${can ? ' can' : ''}${takeable.has(id) ? '' : ' buried'}" data-id="${id}" ${can ? `role="button" tabindex="0" data-take="${id}" aria-label="Take ${escapeHTML(cardName(c))}"` : `role="img" aria-label="${escapeHTML(cardName(c))}"`}>${Art.card(c, true)}</div>`;
   }).join('') : '';
   const by = d && d.by !== null && d.by !== undefined ? `${escapeHTML(shortName(state, d.by))}'s discard` : 'Face up';
   const deckCan = ready && state.deckCount > 0;
@@ -571,7 +572,7 @@ function renderDummy(state) {
   const groups = [...new Set(sorted.map((c) => c.suit))].map((suit) => `<div class="dummy-suit">${sorted.filter((c) => c.suit === suit).map((c) => {
     const id = cid(c);
     const playable = legal.has(id);
-    return `<div class="card${playable ? ' playable' : canPlay ? ' unplayable' : ''}" data-dummy="${id}" ${playable ? 'role="button" tabindex="0"' : 'role="img"'} aria-label="${escapeHTML(cardName(c))} from the dummy">${Art.card(c)}</div>`;
+    return `<div class="card${playable ? ' playable' : canPlay ? ' unplayable' : ''}" data-dummy="${id}" ${playable ? 'role="button" tabindex="0"' : 'role="img"'} aria-label="${escapeHTML(cardName(c))} from the dummy">${Art.card(c, true)}</div>`;
   }).join('')}</div>`).join('');
   el.innerHTML = `<span class="dummy-label">Dummy · ${escapeHTML(seatName(state, d))}${canPlay ? ' · your play' : ''}</span>${groups}`;
 }
@@ -780,8 +781,8 @@ function turnText(state) {
     case 'pulling': {
       const p = state.pull;
       if (!p) return '';
-      if (p.step === 'give') return mine ? t('Give {name} any card', { name: name(p.to) }) : t('{name} is choosing a card to give {to}…', { name: name(p.from), to: name(p.to) });
-      return mine ? t('Draw a card from {name}', { name: name(p.to) }) : t('{name} is drawing a card from {to}…', { name: name(p.from), to: name(p.to) });
+      if (p.step === 'give') return mine ? t('Give {name} any card', { name: name(p.to) }) : t('{name} is choosing a card to give {to}…', { name: name(p.from), to: p.to === mySeat ? t('you') : name(p.to) });
+      return mine ? t('Draw a card from {name}', { name: name(p.to) }) : t('{name} is drawing a card from {to}…', { name: name(p.from), to: p.to === mySeat ? t('you') : name(p.to) });
     }
     case 'trick_pause': return state.lastTrickWinner === mySeat ? t('You take the trick') : t('{name} takes the trick', { name: name(state.lastTrickWinner) });
     case 'round_end': return t('{word} over', { word: t(roundWord(state.gameType)) });
@@ -1437,7 +1438,7 @@ function flyCard(fromSeat, toSeat, face = null, fromRect = null) {
   const ay = a.top + a.height / 2;
   const card = document.createElement('div');
   card.className = `card fly-card${face ? '' : ' back'}`;
-  if (face) card.innerHTML = Art.card(face);
+  if (face) card.innerHTML = Art.card(face, true);
   card.style.cssText = `position:fixed;left:${ax - w / 2}px;top:${ay - w * 0.7}px;width:${w}px;z-index:75;`;
   byId('reactionsLayer').appendChild(card);
   const dx = b.left + b.width / 2 - ax;

@@ -1176,12 +1176,18 @@ function sanitize(str) {
 }
 
 // ─── Periodic room cleanup (prevent memory leak) ─────────────────────────────
+// A table nobody is connected to is kept for a few minutes, so a player whose
+// connection drops (a phone changing networks, say) can still come back to it.
+const EMPTY_ROOM_GRACE_MS = 5 * 60 * 1000;
 setInterval(() => {
   const now = Date.now();
   for (const [roomId, game] of rooms) {
     const hasClients = [...clients.values()].some(c => c.roomId === roomId);
+    if (hasClients) game._emptySince = null;
+    else if (!game._emptySince) game._emptySince = now;
+    const abandoned = !hasClients && now - game._emptySince > EMPTY_ROOM_GRACE_MS;
     const finishedLongAgo = game.phase === 'game_over' && game._endedAt && (now - game._endedAt > 10 * 60 * 1000);
-    if (!hasClients || finishedLongAgo) {
+    if (abandoned || finishedLongAgo) {
       rooms.delete(roomId);
       clearTurnTimer(roomId);
       clearTimeout(game._nextRoundTimer);
@@ -1192,5 +1198,5 @@ setInterval(() => {
 // ─── Start ────────────────────────────────────────────────────────────────────
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
-  console.log(`\n🃏  CardGames running at http://localhost:${PORT}\n`);
+  console.log(`\n🃏  CardArena running at http://localhost:${PORT}\n`);
 });

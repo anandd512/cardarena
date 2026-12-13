@@ -120,7 +120,7 @@ const cardFromId = (id) => {
 
 /** A small face-up card. */
 function miniCardHTML(card, cls = '') {
-  return `<span class="mini ${cls}" role="img" aria-label="${escapeHTML(cardName(card))}">${Art.card(card)}</span>`;
+  return `<span class="mini ${cls}" role="img" aria-label="${escapeHTML(cardName(card))}">${Art.card(card, true)}</span>`;
 }
 const cardShortHTML = (id) => miniCardHTML(cardFromId(id));
 

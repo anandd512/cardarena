@@ -1,6 +1,6 @@
 # CardArena
 
-Taash night, online. Real-time multiplayer for the Indian card games we grew up on, **Judgement**, **Dehla Pakad**, **Badam Satti** and **Teen Do Paanch**, plus **Cabo** and the classics: **Spades**, **Hearts** and **Bridge**. Start a table, drop the link in the group chat, and you're playing within a minute.
+CardArena is real-time multiplayer for the Indian card games we grew up on, **Judgement**, **Dehla Pakad**, **Badam Satti** and **Teen Do Paanch**, plus **Cabo** and the classics: **Spades**, **Hearts** and **Bridge**. Start a table, drop the link in the group chat, and you're playing within a minute.
 
 **Play now:** [CardArena on Azure](https://cardgames-app-2026-cefpbchdg8c3hrdr.centralindia-01.azurewebsites.net/) · **The story:** [ananddeshpande.in/projects/taash-table](https://ananddeshpande.in/projects/taash-table/)
 

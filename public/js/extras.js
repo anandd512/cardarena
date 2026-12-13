@@ -507,7 +507,7 @@ const ACHIEVEMENTS = [
   { id: 'matches_25', icon: 'clock', name: L('Marathon', 'मैराथन'), desc: L('Finish 25 matches', '25 मैच पूरे करें') },
   { id: 'explorer', icon: 'cards', name: L('Explorer', 'खोजी'), desc: L('Finish a match of all eight games', 'आठों खेलों का एक-एक मैच पूरा करें') },
   { id: 'all_rounder', icon: 'deck', name: L('All-rounder', 'ऑलराउंडर'), desc: L('Win in four different games', 'चार अलग खेलों में जीतें') },
-  { id: 'friends', icon: 'users', name: L('Taash night', 'ताश की रात'), desc: L('Finish a match with friends at the table', 'दोस्तों के साथ एक मैच पूरा करें') },
+  { id: 'friends', icon: 'users', name: L('Game night', 'खेल की रात'), desc: L('Finish a match with friends at the table', 'दोस्तों के साथ एक मैच पूरा करें') },
   { id: 'moon', icon: 'sparkle', name: L('Shoot the moon', 'चाँद पर निशाना'), desc: L('Take every heart and the Q♠ in Hearts', 'हार्ट्स में सारे पान और हुकुम की बेगम ले लें') },
   { id: 'nil', icon: 'check', name: L('Nothing doing', 'शून्य का कमाल'), desc: L('Make a Nil bid in Spades', 'स्पेड्स में निल की बोली पूरी करें') },
   { id: 'slam', icon: 'crown', name: L('Slam!', 'स्लैम!'), desc: L('Make a six- or seven-level contract in Bridge', 'ब्रिज में छह या सात स्तर का कॉन्ट्रैक्ट पूरा करें') },

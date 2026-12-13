@@ -42,7 +42,7 @@ window.I18N = (function () {
     // ── Table ──
     'Scores': 'स्कोर', 'Last moves': 'पिछली चालें', 'Moves will appear here.': 'चालें यहाँ दिखेंगी।', 'Watching': 'देख रहे हैं', 'Reconnecting…': 'फिर से जुड़ रहे हैं…',
     'Tip: tap a player to send them a reaction.': 'सुझाव: किसी खिलाड़ी को टैप करके प्रतिक्रिया भेजें।',
-    'You': 'आप', 'Undo': 'वापस लें', 'Suggest a move': 'चाल सुझाएँ', 'Suggest': 'सुझाव',
+    'You': 'आप', 'you': 'आप', 'Undo': 'वापस लें', 'Suggest a move': 'चाल सुझाएँ', 'Suggest': 'सुझाव',
     'Your bid': 'आपकी बोली', 'Your call': 'आपकी बोली', 'Call trump': 'ट्रंप चुनें', 'Choose trump': 'ट्रंप चुनें', 'No card fits': 'कोई पत्ता नहीं बैठता', 'Pass': 'पास',
     'Tap a card in your hand': 'अपने हाथ से एक पत्ता चुनें', 'Pass these three': 'ये तीन दें', 'Use the suggestion': 'सुझाव अपनाएँ',
     'None of your cards can go on the layout right now.': 'अभी आपका कोई पत्ता टेबल पर नहीं लग सकता।',

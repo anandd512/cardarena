@@ -42,7 +42,7 @@
   --fs-5: 28px;
   --fs-6: 40px;
   --cw: 92px;          /* card width in your hand */
-  --tw: 82px;          /* card width in the middle of the table */
+  --tw: 102px;         /* card width in the middle of the table */
   --card-scale: 1;
   --back: none;
   --safe-b: env(safe-area-inset-bottom, 0px);
@@ -304,6 +304,8 @@ body.in-table { overflow: hidden; }
 }
 .center-label .pip { width: 15px; height: 15px; }
 .center-label.top { top: 12%; }
+/* Trick games: the trick fills the middle, so the trump and contract sit in a corner. */
+.center-label.corner { left: auto; top: auto; right: 6%; bottom: 10%; transform: none; max-width: 44%; white-space: normal; text-align: right; justify-content: flex-end; line-height: 1.3; }
 .seats { position: absolute; inset: 0; pointer-events: none; }
 /* A seat is anchored at the centre of its avatar; name and details hang below it. */
 .seat { --av: 58px; position: absolute; transform: translate(-50%, calc(var(--av) / -2)); display: grid; justify-items: center; gap: 3px; width: 140px; text-align: center; pointer-events: auto; }
@@ -455,7 +457,7 @@ body.in-table { overflow: hidden; }
 
 /* ── 7. Game boards ────────────────────────────────────────────────────── */
 /* Badam Satti: four suit lanes, each run shown as a fan from its low end to its high end. */
-.lanes { position: absolute; inset: 14% 10%; display: grid; grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 3%; align-items: center; --lw: 48px; }
+.lanes { position: absolute; inset: 14% 8%; display: grid; grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 1.5%; align-items: center; --lw: 48px; }
 .lane { display: flex; align-items: center; justify-content: center; gap: 8px; height: 100%; min-height: 0; }
 .lane-suit { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: 50%; background: rgba(0, 0, 0, 0.22); }
 .lane-suit .pip { width: 15px; height: 15px; }
@@ -469,12 +471,12 @@ body.in-table { overflow: hidden; }
 .lc.end.open::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--gold); border-radius: calc(var(--lw) * 0.08); box-shadow: inset 0 0 10px rgba(232, 194, 106, 0.45); pointer-events: none; z-index: 1; }
 /* The cards in between: a small, dimmed fan showing only their corners. */
 .lane-mid { display: flex; align-items: center; padding: 0 calc(var(--lw) * 0.06); }
-.lc.mid { width: var(--lw); margin-left: calc(var(--lw) * -0.62); }
+.lc.mid { width: var(--lw); margin-left: calc(var(--lw) * -0.68); }
 .lc.mid:first-child { margin-left: 0; }
 .lc.mid .card { filter: brightness(0.82) saturate(0.8); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4); }
 .ghost {
   width: var(--lw); aspect-ratio: 200 / 280; border-radius: calc(var(--lw) * 0.08); border: 2px dashed rgba(236, 241, 238, 0.26);
-  display: grid; place-items: center; color: rgba(236, 241, 238, 0.45); font-weight: 800; font-size: clamp(11px, calc(var(--lw) * 0.3), 16px); flex: none; margin: 0 6px;
+  display: grid; place-items: center; color: rgba(236, 241, 238, 0.45); font-weight: 800; font-size: clamp(12px, calc(var(--lw) * 0.36), 22px); flex: none; margin: 0 6px;
 }
 .ghost-gap { width: calc(var(--lw) + 12px); flex: none; }
 .ghost.yours { border: 2px solid var(--accent); color: #fff; background: rgba(232, 100, 60, 0.24); cursor: pointer; box-shadow: 0 0 18px rgba(232, 100, 60, 0.5); animation: ghostPulse 1.6s ease-in-out infinite; }
@@ -505,7 +507,7 @@ body.in-table { overflow: hidden; }
 /* Bridge dummy: a fanned hand by the dummy's seat. */
 .dummy { position: absolute; transform: translate(-50%, -50%); display: flex; gap: 8px; z-index: 3; }
 .dummy-suit { display: flex; }
-.dummy-suit .card { --cw: 46px; margin-left: -30px; }
+.dummy-suit .card { --cw: 58px; margin-left: -38px; }
 .dummy-suit .card:first-child { margin-left: 0; }
 .dummy-suit .card.playable { cursor: pointer; box-shadow: 0 0 0 3px var(--accent); transform: translateY(-6px); }
 .dummy-suit .card.unplayable { filter: brightness(0.55) saturate(0.6); }
@@ -822,7 +824,7 @@ body.in-table { overflow: hidden; }
   .lobby-head { align-items: flex-start; }
 }
 @media (max-width: 640px) {
-  :root { --cw: 60px; --tw: 54px; --fs-6: 30px; --fs-5: 24px; }
+  :root { --cw: 60px; --tw: 66px; --fs-6: 30px; --fs-5: 24px; }
   h1 { font-size: var(--fs-6); }
   .page { padding-top: 20px; }
   .topbar { height: 56px; }
@@ -857,11 +859,11 @@ body.in-table { overflow: hidden; }
   .sheet-box { height: auto; max-height: 88dvh; border-radius: 22px 22px 0 0; border-left: 0; border-top: 1px solid var(--line-strong); animation: slideUp 260ms ease both; }
   .modal-box { padding: 20px; }
   .result-foot { flex-direction: column; align-items: stretch; }
-  .dummy-suit .card { --cw: 34px; margin-left: -22px; }
+  .dummy-suit .card { --cw: 42px; margin-left: -27px; }
 }
 @keyframes slideUp { from { transform: translateY(40px); opacity: 0; } }
 @media (max-height: 560px) and (orientation: landscape) {
-  :root { --cw: 56px; --tw: 50px; }
+  :root { --cw: 56px; --tw: 60px; }
   .felt { inset: 8% 16% 8%; }
   .hand { padding-top: 10px; }
 }

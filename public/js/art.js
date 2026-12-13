@@ -2,7 +2,8 @@
 
 /**
  * CardArena art: every picture in the app, drawn as SVG for this product.
- *   - CardArt.card(card)        a full card face (pips, court figures, jokers)
+ *   - CardArt.card(card, big)   a full card face (pips, court figures, jokers); `big`
+ *                               draws a larger corner index, for cards shown small
  *   - CardArt.back(name)        a card back, as a CSS url() for backgrounds
  *   - CardArt.avatar(id)        one of twelve illustrated characters
  *   - CardArt.icon(name)        UI icons (24px grid, stroked)
@@ -59,10 +60,13 @@
   };
   const FONT = "Inter, 'Segoe UI', system-ui, -apple-system, sans-serif";
 
-  function corner(rank, suit, colour) {
+  function corner(rank, suit, colour, big = false) {
     const narrow = rank === '10';
-    const label = `<text x="0" y="0" text-anchor="middle" font-family="${FONT}" font-weight="800" font-size="${narrow ? 36 : 42}" letter-spacing="${narrow ? -3 : 0}" fill="${colour}">${rank}</text>`;
-    const one = `<g transform="translate(24 46)">${label}</g>${suitAt(suit, 24, 66, 24, false, colour)}`;
+    const size = big ? (narrow ? 54 : 64) : (narrow ? 36 : 42);
+    const label = `<text x="0" y="0" text-anchor="middle" font-family="${FONT}" font-weight="800" font-size="${size}" letter-spacing="${narrow ? -4 : 0}" fill="${colour}">${rank}</text>`;
+    const one = big
+      ? `<g transform="translate(33 62)">${label}</g>${suitAt(suit, 33, 92, 34, false, colour)}`
+      : `<g transform="translate(24 46)">${label}</g>${suitAt(suit, 24, 66, 24, false, colour)}`;
     return `${one}<g transform="rotate(180 100 140)">${one}</g>`;
   }
 
@@ -140,9 +144,10 @@
   }
 
   const cardCache = new Map();
-  /** The face of `card` as an SVG string. */
-  function card(c) {
-    const key = `${c.rank}_${c.suit}|${fourColour}`;
+  /** The face of `card` as an SVG string. `big`: a larger corner index (and the middle
+   * drawn smaller to make room), so a card stays readable when shown small. */
+  function card(c, big = false) {
+    const key = `${c.rank}_${c.suit}|${fourColour}|${big}`;
     if (cardCache.has(key)) return cardCache.get(key);
     let inner;
     if (c.rank === 'JK') {
@@ -153,7 +158,8 @@
       if (c.rank === 'A') middle = aceFace(c.suit);
       else if (c.rank === 'K' || c.rank === 'Q' || c.rank === 'J') middle = courtFace(c.rank, c.suit);
       else middle = (PIPS[c.rank] || []).map(([x, y]) => suitAt(c.suit, x, y, 40, y > 140)).join('');
-      inner = `${corner(c.rank, c.suit, colour)}${middle}`;
+      if (big) middle = `<g transform="translate(100 140) scale(0.74) translate(-100 -140)">${middle}</g>`;
+      inner = `${corner(c.rank, c.suit, colour, big)}${middle}`;
     }
     const svg = `<svg class="face" viewBox="0 0 ${W} ${H}" aria-hidden="true" focusable="false"><rect x="1.5" y="1.5" width="${W - 3}" height="${H - 3}" rx="14" fill="${FACE}" stroke="${EDGE}" stroke-width="3"/>${inner}</svg>`;
     cardCache.set(key, svg);
