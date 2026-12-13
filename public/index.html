@@ -30,6 +30,7 @@
     <span class="brand-word">CardArena</span>
   </a>
   <div class="topbar-tools">
+    <button class="icon-btn" type="button" data-open-stats aria-label="Your stats" data-icon="trophy"></button>
     <button class="icon-btn" type="button" data-open-settings aria-label="Settings" data-icon="settings"></button>
     <div class="account-area hidden" id="accountArea">
       <button class="btn btn-quiet btn-sm" id="btnSignIn" type="button">Sign in</button>
@@ -105,6 +106,30 @@
       </form>
     </div>
     <div id="lobbyError" class="error-msg hidden" role="alert"></div>
+    <button class="stats-link" type="button" data-open-stats><span data-icon="trophy"></span><span>Your stats</span><span class="muted">·</span><span>Achievements</span></button>
+  </div>
+</main>
+
+<!-- ══════════════════════════════════════════════════════════════ STATS -->
+<main id="stats" class="screen page">
+  <div class="wide">
+    <p class="step-label">Stats</p>
+    <h1>Your stats</h1>
+    <p class="lead">Stats are kept on this device.</p>
+    <div class="stat-tiles" id="statTiles"></div>
+    <section class="stat-section">
+      <h2>By game</h2>
+      <div class="stat-games" id="statGames"></div>
+    </section>
+    <section class="stat-section">
+      <div class="stat-head"><h2>Achievements</h2><span class="muted" id="achvCount"></span></div>
+      <div class="achv-grid" id="achvGrid"></div>
+    </section>
+    <section class="stat-section">
+      <h2>Recent matches</h2>
+      <ol class="stat-recent" id="statRecent"></ol>
+    </section>
+    <button class="link" type="button" id="btnResetStats">Reset stats</button>
   </div>
 </main>
 
@@ -255,8 +280,14 @@
         <div class="felt" id="felt"><div class="felt-center" id="feltCenter"></div></div>
         <div class="seats" id="seats"></div>
         <div class="fly-layer" id="flyLayer" aria-hidden="true"></div>
+        <div class="ptools hidden" id="ptools">
+          <button class="btn btn-quiet btn-sm" id="btnUndo" type="button"><span data-icon="back"></span>Undo</button>
+          <button class="btn btn-quiet btn-sm" id="btnSuggest" type="button"><span data-icon="sparkle"></span>Suggest</button>
+        </div>
+        <div class="coach hidden" id="coach" role="status" aria-live="polite"></div>
       </div>
       <div class="dock" id="dock">
+        <p class="coach-line hidden" id="coachLine" role="status"></p>
         <p class="turn-hint" id="turnHint" role="status" aria-live="polite"></p>
         <div class="panel hidden" id="panel"></div>
       </div>
@@ -297,7 +328,10 @@
     <div class="result-body" id="roundScores"></div>
     <div class="result-foot">
       <span class="muted" id="roundNextCountdown"></span>
-      <button class="btn btn-primary btn-lg" id="btnReady" type="button">Next round</button>
+      <span class="result-actions">
+        <button class="btn btn-quiet hidden" id="btnReplay" type="button"><span data-icon="refresh"></span>Replay this deal</button>
+        <button class="btn btn-primary btn-lg" id="btnReady" type="button">Next round</button>
+      </span>
     </div>
   </div>
 </div>
@@ -313,8 +347,28 @@
     <div class="go-actions">
       <button class="btn btn-primary btn-lg" id="btnRematch" type="button">Play again</button>
       <button class="btn btn-quiet" id="btnSwapRematch" type="button">Play again, swap partners</button>
+      <button class="btn btn-quiet" id="btnReplayLast" type="button">Replay last deal</button>
       <button class="btn btn-quiet" id="btnPlayAgain" type="button">Leave table</button>
     </div>
+  </div>
+</div>
+
+<div id="replayModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="replayTitle">
+  <div class="modal-backdrop" data-close-modal></div>
+  <div class="modal-box replay-box">
+    <button class="icon-btn modal-close" type="button" data-close-modal aria-label="Close" data-icon="close"></button>
+    <h2 id="replayTitle">Replay</h2>
+    <div class="replay-felt" id="replayFelt"></div>
+    <p class="replay-caption" id="replayCaption" aria-live="polite"></p>
+    <div class="replay-controls">
+      <button class="icon-btn" type="button" data-rp="first" aria-label="Start of the deal" data-icon="back"></button>
+      <button class="btn btn-quiet btn-sm" type="button" data-rp="prev">Previous</button>
+      <button class="icon-btn rp-play" type="button" data-rp="play" id="replayPlay" aria-label="Play"></button>
+      <button class="btn btn-quiet btn-sm" type="button" data-rp="next">Next</button>
+      <span class="muted small rp-step" id="replayStep"></span>
+    </div>
+    <input type="range" class="replay-scrub" id="replayScrub" min="0" max="0" value="0" aria-label="Step" />
+    <div id="replayHand"></div>
   </div>
 </div>
 
@@ -351,6 +405,13 @@
       <div class="setting-row"><label for="setFourColour">Four-colour suits <span class="muted small">(blue diamonds, green clubs)</span></label><input type="checkbox" id="setFourColour" class="switch" /></div>
       <div class="setting-row"><label for="setLargeCards">Larger cards</label><input type="checkbox" id="setLargeCards" class="switch" /></div>
       <div class="setting-row"><label for="setAutoPass">Pass automatically in Badam Satti when nothing fits</label><input type="checkbox" id="setAutoPass" class="switch" /></div>
+      <h3>Language</h3>
+      <div class="segmented" role="radiogroup" aria-label="Language" id="langPicker">
+        <button type="button" role="radio" data-value="en">English</button>
+        <button type="button" role="radio" data-value="hi">हिन्दी</button>
+      </div>
+      <h3>Help</h3>
+      <div class="setting-row"><span>Show first-play tips</span><button class="btn btn-quiet btn-sm" id="btnResetTips" type="button">Show tips again</button></div>
     </div>
   </div>
 </div>
@@ -448,15 +509,31 @@
   </div>
 </div>
 
+<div id="confirmModal" class="modal hidden" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmBody">
+  <div class="modal-backdrop"></div>
+  <div class="modal-box confirm-box">
+    <span class="confirm-icon" id="confirmIcon" aria-hidden="true"></span>
+    <h2 id="confirmTitle"></h2>
+    <p class="muted" id="confirmBody"></p>
+    <div class="confirm-actions">
+      <button class="btn btn-quiet btn-lg" id="confirmCancel" type="button">Cancel</button>
+      <button class="btn btn-primary btn-lg" id="confirmOk" type="button">OK</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="achvToast" class="achv-toast hidden" role="status" aria-live="polite"></div>
 <div id="srLive" class="sr-only" aria-live="polite"></div>
 <div id="reactionsLayer" class="reactions-layer" aria-hidden="true"></div>
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/js/art.js"></script>
 <script src="/js/rules.js"></script>
+<script src="/js/i18n.js"></script>
 <script src="/js/client.js"></script>
 <script src="/js/table.js"></script>
+<script src="/js/extras.js"></script>
 <script src="/js/account.js"></script>
 </body>
 </html>

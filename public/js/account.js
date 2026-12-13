@@ -150,14 +150,21 @@
 
   el('btnDeleteAccount').addEventListener('click', async () => {
     setMenuOpen(false);
-    const ok = confirm('Delete your CardArena account? Your saved name, avatar and match record will be erased. This cannot be undone.');
+    const ok = await window.CardArena.confirm({
+      title: 'Delete your account?',
+      body: 'Your saved name, character, match record and friends will be erased. This can\'t be undone.',
+      ok: 'Delete account',
+      cancel: 'Keep my account',
+      danger: true,
+      icon: 'close',
+    });
     if (!ok) return;
     try {
       await api('DELETE', '/api/me');
       setMe(null);
       refreshSocketIdentity();
     } catch (err) {
-      alert(err.message);
+      if (typeof showToast === 'function') showToast(err.message, 4000);
     }
   });
 
@@ -563,7 +570,14 @@
     const b = e.target.closest('[data-action]');
     if (!b) return;
     const { action, code, name } = b.dataset;
-    if (action === 'remove' && !confirm(`Remove ${name} from your friends? You'll each disappear from the other's leaderboard.`)) return;
+    if (action === 'remove' && !(await window.CardArena.confirm({
+      title: `Remove ${name}?`,
+      body: 'You\'ll each disappear from the other\'s friends list and leaderboard.',
+      ok: 'Remove friend',
+      cancel: 'Cancel',
+      danger: true,
+      icon: 'users',
+    }))) return;
     b.disabled = true;
     try {
       if (action === 'add') {

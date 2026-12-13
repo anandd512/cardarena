@@ -123,18 +123,19 @@ window.GAME_RULES = (function () {
       ],
     },
     teendopaanch: {
-      summary: 'Three players, ten cards each, and a target for everyone: 5, 3 or 2 tricks. Beat yours and you get to pull good cards from whoever fell short.',
+      summary: 'Three players, ten cards each, and a target for everyone: 5, 3 or 2 tricks. Beat yours and you draw cards blind from whoever fell short, handing back your worst.',
       goal: 'Have the highest total (tricks over your targets) after the agreed number of deals.',
       steps: [
         'The deck has 30 cards: 7 to A in spades and hearts, 8 to A in clubs and diamonds.',
         '<strong>Targets.</strong> The player after the dealer needs <strong>5</strong> tricks, the next player <strong>3</strong>, and the dealer <strong>2</strong>. These move round with the deal.',
         '<strong>Trump.</strong> Everyone gets five cards; the player who needs 5 looks at theirs and calls trump. Then five more cards each.',
-        '<strong>Pulls.</strong> From the second deal, for every trick a player beat their target by, they pull from a player who fell short: they hand over any card, and get back the other player\'s <strong>highest card of that suit</strong> (which may be the same card).',
+        '<strong>Pulls.</strong> From the second deal, for every trick a player beat their target by, they pull from a player who fell short. The other hand is shuffled face down and the puller <strong>draws one card blind</strong> (pure luck), then <strong>gives back any card they choose</strong>.',
         '<strong>Play.</strong> The trump caller leads. Follow suit if you can; if not, play anything. Highest trump wins, otherwise the highest card of the suit led.',
       ],
       winning: 'Each deal adds tricks taken minus your target (so 6 tricks against a target of 5 is +1). Highest total after the last deal wins.',
       details: [
         'Three, six or nine deals, so everyone deals the same number of times.',
+        'Only the two players in a pull see which cards changed hands.',
         'Out of time? A trump, pull or card is chosen for you.',
       ],
     },

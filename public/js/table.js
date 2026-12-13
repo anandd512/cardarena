@@ -13,6 +13,8 @@ let passSent = false;
 let caboSelection = [];       // Cabo: cards picked to discard
 let pullPick = null;          // Teen Do Paanch: the card picked to give
 let bridgeLevel = null;       // Bridge: first tap of a bid picks the level
+let lastPullRect = null;      // Teen Do Paanch: where the face-down card you drew was
+let lastGiveRect = null;      // ...and the card you gave
 let warnedDeadline = null;
 let lastMyPlay = null;        // { id, rect } of the card you just played, for its flight
 let autoPassKey = null;
@@ -59,7 +61,7 @@ const isMyAction = (state) => mySeat !== null && isPending(state, mySeat);
 const seatList = (state) => state.players.map((_, s) => s);
 
 function seatName(state, seat) {
-  if (seat === mySeat) return 'You';
+  if (seat === mySeat) return t('You');
   const p = state.players[seat];
   return p ? p.name : `Player ${seat + 1}`;
 }
@@ -142,8 +144,7 @@ function renderTopBar(state) {
   byId('tGame').textContent = GAME_NAMES[state.gameType];
   byId('tMark').innerHTML = byId('tMark').dataset.g === state.gameType ? byId('tMark').innerHTML : Art.gameMark(state.gameType);
   byId('tMark').dataset.g = state.gameType;
-  const word = roundWord(state.gameType);
-  byId('tRound').textContent = `${word} ${state.roundNumber}${countedRounds(state.gameType) ? ` of ${state.totalRounds}` : ''}`;
+  byId('tRound').textContent = roundLabel(state);
   // Compact score (shown when the side panel is a drawer).
   let pill;
   if (isSolo(state.gameType)) {
@@ -201,7 +202,8 @@ function seatMeta(state, s) {
       break;
     case 'teendopaanch': {
       const target = (state.targets || [])[s];
-      chips.push(`<span class="chip bid">${state.phase === 'trump_selection' ? `Needs ${target}` : `${tricks} / ${target}`}</span>`);
+      const counting = !['trump_selection', 'pulling'].includes(state.phase);
+      chips.push(`<span class="chip bid${counting && tricks >= target ? ' made' : ''}">${counting ? `${tricks} of ${target}` : `Needs ${target}`}</span>`);
       break;
     }
     default: break;
@@ -238,11 +240,13 @@ function renderSeats(state) {
       ? `<div class="seat-fan">${'<i></i>'.repeat(Math.min(count, 6))}<b>${count}</b></div>` : '';
     const known = state.gameType === 'cabo' && !mine ? ((state.knownHeld || [])[s] || []) : [];
     const knownHTML = known.length ? `<div class="seat-known" title="Cards everyone saw them take">${known.map((id) => miniCardHTML(cardFromId(id), 'mini-xs')).join('')}</div>` : '';
-    const sig = `${name}|${p && p.avatar}|${p && p.isBot}|${seatMeta(state, s)}|${fan}|${knownHTML}|${dealer}|${trumpMark}`;
+    const target = targetRingHTML(state, s);
+    const sig = `${name}|${p && p.avatar}|${p && p.isBot}|${seatMeta(state, s)}|${fan}|${knownHTML}|${dealer}|${trumpMark}|${target}`;
     if (el.dataset.sig !== sig) {
       el.dataset.sig = sig;
       el.innerHTML = `
         <button type="button" class="seat-av" data-react="${s}" ${mine ? 'disabled' : ''} aria-label="${escapeHTML(name)}${mine ? '' : ': send a reaction'}">
+          ${target}
           <svg class="seat-ring" viewBox="0 0 76 76" aria-hidden="true"><circle class="track" cx="38" cy="38" r="34"/><circle class="bar" cx="38" cy="38" r="34" stroke-dasharray="${ring}" stroke-dashoffset="0"/></svg>
           ${avatarHTML(p ? p.avatar : 'strategist')}
           ${trumpMark ? `<span class="seat-mark trump" title="Called trump">${Art.pip(state.trumpSuit, '13px')}</span>` : dealer ? '<span class="seat-mark" title="Dealer">D</span>' : ''}
@@ -258,6 +262,30 @@ function renderSeats(state) {
     el.classList.toggle('active', active);
   }
   tickSeats(state);
+}
+
+/**
+ * Teen Do Paanch: a ring of segments round the avatar, one per trick of the target
+ * (5, 3 or 2). Won tricks fill in gold; once the target is met the ring turns green,
+ * and tricks beyond it add extra segments.
+ */
+function targetRingHTML(state, s) {
+  if (state.gameType !== 'teendopaanch' || !state.targets) return '';
+  const target = state.targets[s] || 0;
+  const took = ['trump_selection', 'pulling'].includes(state.phase) ? 0 : (state.tricks || [])[s] || 0;
+  const n = Math.max(target, took);
+  if (!n) return '';
+  const r = 36;
+  const c = 2 * Math.PI * r;
+  const gap = n > 1 ? 3.2 : 0;
+  const seg = c / n - gap;
+  const made = took >= target;
+  const arcs = [];
+  for (let i = 0; i < n; i++) {
+    const cls = i < took ? (i >= target ? 'over' : made ? 'made' : 'won') : 'todo';
+    arcs.push(`<circle class="${cls}" cx="40" cy="40" r="${r}" stroke-dasharray="${seg.toFixed(2)} ${(c - seg).toFixed(2)}" stroke-dashoffset="${(-(c / n) * i - gap / 2).toFixed(2)}"/>`);
+  }
+  return `<svg class="target-ring" viewBox="0 0 80 80" role="img" aria-label="${took} of ${target} tricks">${arcs.join('')}</svg>`;
 }
 
 function tickSeats(state) {
@@ -396,17 +424,22 @@ function renderBadam(state, center, force) {
     const yours = legal.has(id);
     return `<span class="ghost${yours ? ' yours' : ''}" ${yours ? `role="button" tabindex="0" data-play="${id}" aria-label="Play ${escapeHTML(cardName(cardFromId(id)))}"` : 'aria-hidden="true"'}>${BADAM_RANK[v]}</span>`;
   };
+  // Only the two end cards of a row matter (cards go on next to them), so they sit
+  // apart and are ringed in gold; the cards between them fold into a dimmer fan.
+  const cell = (suit, v, cls) => {
+    const id = `${BADAM_RANK[v]}_${suit}`;
+    return `<span class="lc ${cls}"><span class="card" data-id="${id}" role="img" aria-label="${escapeHTML(cardName(cardFromId(id)))}">${Art.card(cardFromId(id))}</span></span>`;
+  };
   const lanes = SUITS_ORDER.map((suit) => {
     const row = layout[suit];
     let run = '';
     if (!row) run = ghost(suit, 7);
     else {
-      const cells = [];
-      for (let v = row.lo; v <= row.hi; v++) {
-        const id = `${BADAM_RANK[v]}_${suit}`;
-        cells.push(`<span class="lc${v === row.lo || v === row.hi ? ' end' : ''}"><span class="card" data-id="${id}" role="img" aria-label="${escapeHTML(cardName(cardFromId(id)))}">${Art.card(cardFromId(id))}</span></span>`);
-      }
-      run = `${row.lo > 1 ? ghost(suit, row.lo - 1) : ''}<span class="lane-run">${cells.join('')}</span>${row.hi < 13 ? ghost(suit, row.hi + 1) : ''}`;
+      const mids = [];
+      for (let v = row.lo + 1; v < row.hi; v++) mids.push(cell(suit, v, 'mid'));
+      const lo = cell(suit, row.lo, `end${row.lo > 1 ? ' open' : ''}`);
+      const hi = row.hi > row.lo ? cell(suit, row.hi, `end${row.hi < 13 ? ' open' : ''}`) : '';
+      run = `${row.lo > 1 ? ghost(suit, row.lo - 1) : '<span class="ghost-gap"></span>'}<span class="lane-cards">${lo}${mids.length ? `<span class="lane-mid" title="${mids.length} cards between">${mids.join('')}</span>` : ''}${hi}</span>${row.hi < 13 ? ghost(suit, row.hi + 1) : '<span class="ghost-gap"></span>'}`;
     }
     return `<div class="lane${row ? '' : ' closed'}"><span class="lane-suit">${suitHTML(suit)}</span><div class="lane-run">${run}</div></div>`;
   }).join('');
@@ -416,13 +449,37 @@ function renderBadam(state, center, force) {
   animateNewCards(center, () => by);
 }
 
-/** Lane cards are as tall as a lane allows, and the longest run still fits across. */
+/**
+ * Lanes keep clear of the seats above and below them (their names and card counts),
+ * then cards are as large as a lane allows while the longest run still fits across.
+ * In units of --lw: two ghosts, two end cards, and a middle fan of up to 1 + 10 × 0.38.
+ */
 function sizeLanes(center) {
   const lanes = center.querySelector('.lanes');
   if (!lanes) return;
-  const byHeight = (lanes.clientHeight / 4) * 0.9 / 1.4;
-  const byWidth = (lanes.clientWidth - 40) / (13 * 0.42 + 2.6);
-  lanes.style.setProperty('--lw', `${Math.max(18, Math.min(byHeight, byWidth, 74))}px`);
+  lanes.style.top = '';
+  lanes.style.bottom = '';
+  const box = center.getBoundingClientRect();
+  const base = lanes.getBoundingClientRect();
+  let top = base.top;
+  let bottom = base.bottom;
+  for (const seat of byId('seats').children) {
+    const r = seat.getBoundingClientRect();
+    if (!r.width || r.right < base.left + 8 || r.left > base.right - 8) continue;
+    const mid = (r.top + r.bottom) / 2;
+    if (mid < (base.top + base.bottom) / 2) top = Math.max(top, r.bottom + 6);
+    else bottom = Math.min(bottom, r.top - 6);
+  }
+  if (bottom - top < base.height * 0.6) {
+    top = base.top;
+    bottom = base.bottom;
+  }
+  lanes.style.top = `${top - box.top}px`;
+  lanes.style.bottom = `${box.bottom - bottom}px`;
+  const height = bottom - top;
+  const byHeight = ((height / 4) * 0.9) / 1.4;
+  const byWidth = (lanes.clientWidth - 70) / 8.9;
+  lanes.style.setProperty('--lw', `${Math.max(18, Math.min(byHeight, byWidth, 70))}px`);
 }
 window.addEventListener('resize', () => sizeLanes(byId('feltCenter')));
 
@@ -550,7 +607,7 @@ function sortHand(hand, trump) {
 }
 
 const choosingPass = (state) => state.gameType === 'hearts' && state.phase === 'passing' && isMyAction(state) && !passSent;
-const choosingPull = (state) => state.gameType === 'teendopaanch' && state.phase === 'pulling' && isMyAction(state);
+const choosingPull = (state) => state.gameType === 'teendopaanch' && state.phase === 'pulling' && isMyAction(state) && state.pull && state.pull.step === 'give';
 const caboTurn = (state) => state.gameType === 'cabo' && state.phase === 'playing' && isMyAction(state);
 
 function renderHand(state, force) {
@@ -568,6 +625,7 @@ function renderHand(state, force) {
   if (cabo) picked = new Set(caboSelection);
   if (pulling && pullPick) picked = new Set([pullPick]);
   const received = new Set(state.phase === 'passing' ? [] : state.receivedCards || []);
+  if (state.pull && state.pull.taken) received.add(cid(state.pull.taken));
 
   const compact = hand.length > 13;
   const phone = window.innerWidth <= 640;
@@ -709,44 +767,48 @@ function turnText(state) {
   const mine = mySeat !== null && actor === mySeat;
   switch (state.phase) {
     case 'passing':
-      if (!isMyAction(state) || passSent) return 'Waiting for everyone to pass…';
-      return `Pick three cards to pass ${PASS_WORDS[state.passDirection] || ''} to ${name(state.passTargetSeat)}`;
+      if (!isMyAction(state) || passSent) return t('Waiting for everyone to pass…');
+      return t('Pick three cards to pass to {name}', { name: name(state.passTargetSeat) });
     case 'bidding':
-      if (state.gameType === 'bridge') return mine ? 'Your call' : `${name(actor)} is thinking…`;
-      return mine ? 'Your bid' : `${name(state.currentSeat)} is bidding…`;
+      if (state.gameType === 'bridge') return mine ? t('Your call') : t('{name} is thinking…', { name: name(actor) });
+      return mine ? t('Your bid') : t('{name} is bidding…', { name: name(state.currentSeat) });
     case 'bidding_pause':
-      return state.gameType === 'bridge' && state.contract ? `Contract: ${contractPlain(state.contract)} by ${name(state.contract.declarer)}` : 'Adding up the bids…';
+      return state.gameType === 'bridge' && state.contract ? `Contract: ${contractPlain(state.contract)} by ${name(state.contract.declarer)}` : t('Adding up the bids…');
     case 'trump_selection':
-      if (state.gameType === 'teendopaanch') return mine ? 'You need 5: call trump from your first five cards' : `${name(state.currentSeat)} is calling trump…`;
-      return mine ? 'Choose trump' : `${name(state.currentSeat)} is choosing trump…`;
-    case 'pulling':
-      if (!state.pull) return '';
-      return mine ? `Give ${name(state.pull.to)} a card; they return their best of that suit` : `${name(state.pull.from)} is pulling a card from ${name(state.pull.to)}…`;
-    case 'trick_pause': return state.lastTrickWinner === mySeat ? 'You take the trick' : `${name(state.lastTrickWinner)} takes the trick`;
-    case 'round_end': return `${roundWord(state.gameType)} over`;
-    case 'game_over': return 'Match over';
+      if (state.gameType === 'teendopaanch') return mine ? t('You need 5: call trump from your first five cards') : t('{name} is calling trump…', { name: name(state.currentSeat) });
+      return mine ? t('Choose trump') : t('{name} is choosing trump…', { name: name(state.currentSeat) });
+    case 'pulling': {
+      const p = state.pull;
+      if (!p) return '';
+      if (p.step === 'give') return mine ? t('Give {name} any card', { name: name(p.to) }) : t('{name} is choosing a card to give {to}…', { name: name(p.from), to: name(p.to) });
+      return mine ? t('Draw a card from {name}', { name: name(p.to) }) : t('{name} is drawing a card from {to}…', { name: name(p.from), to: name(p.to) });
+    }
+    case 'trick_pause': return state.lastTrickWinner === mySeat ? t('You take the trick') : t('{name} takes the trick', { name: name(state.lastTrickWinner) });
+    case 'round_end': return t('{word} over', { word: t(roundWord(state.gameType)) });
+    case 'game_over': return t('Match over');
     case 'playing': {
       if (state.gameType === 'badam') {
-        if (!mine) return `${name(state.currentSeat)} is playing…`;
-        if (state.canPass) return settings.autoPass ? 'No card fits: passing…' : 'No card fits: pass';
-        if (!(state.history || []).some((m) => m.type === 'play')) return 'Your turn: start with the 7 of Hearts';
-        return 'Your turn: tap a highlighted card';
+        if (!mine) return t('{name} is playing…', { name: name(state.currentSeat) });
+        if (state.canPass) return settings.autoPass ? t('No card fits: passing…') : t('No card fits: pass');
+        if (!(state.history || []).some((m) => m.type === 'play')) return t('Your turn: start with the 7 of Hearts');
+        return t('Your turn: tap a highlighted card');
       }
-      if (state.gameType === 'cabo') return mine ? 'Your turn' : `${name(state.currentSeat)} is playing…`;
+      if (state.gameType === 'cabo') return mine ? t('Your turn') : t('{name} is playing…', { name: name(state.currentSeat) });
       const fromDummy = state.gameType === 'bridge' && state.currentSeat !== actor;
       if (!mine) {
-        if (fromDummy && state.dummySeat === mySeat) return `${name(actor)} is playing your cards…`;
-        return fromDummy ? `${name(actor)} is playing from the dummy…` : `${name(state.currentSeat)} is playing…`;
+        if (fromDummy && state.dummySeat === mySeat) return t('{name} is playing your cards…', { name: name(actor) });
+        return fromDummy ? t('{name} is playing from the dummy…', { name: name(actor) }) : t('{name} is playing…', { name: name(state.currentSeat) });
       }
-      const who = fromDummy ? 'Dummy\'s turn' : 'Your turn';
+      const who = fromDummy ? t("Dummy's turn") : t('Your turn');
       const trick = state.currentTrick || [];
       const led = trick.length ? trick[0].card.suit : null;
       if (!led) {
-        if (state.gameType === 'hearts' && (state.trickHistory || []).length === 0) return `${who}: lead the 2 of Clubs`;
-        return `${who}: lead any card`;
+        if (state.gameType === 'hearts' && (state.trickHistory || []).length === 0) return t('{who}: lead the 2 of Clubs', { who });
+        return t('{who}: lead any card', { who });
       }
       const hand = state.hands[state.currentSeat] || [];
-      return hand.some((c) => c.suit === led) ? `${who}: follow ${SUIT_NAMES[led].toLowerCase()}` : `${who}: no ${SUIT_NAMES[led].toLowerCase()}, play any card`;
+      const suit = I18N.lang === 'hi' ? t(SUIT_NAMES[led]) : SUIT_NAMES[led].toLowerCase();
+      return hand.some((c) => c.suit === led) ? t('{who}: follow {suit}', { who, suit }) : t('{who}: no {suit}, play any card', { who, suit });
     }
     default: return '';
   }
@@ -794,7 +856,7 @@ function renderPanel(state, force = false) {
     panel.dataset.key = '';
     return;
   }
-  const key = `${mode}|${state.roundNumber}|${JSON.stringify(state.bids)}|${(state.auction || []).length}|${passSelection.join(',')}|${caboSelection.join(',')}|${pullPick}|${bridgeLevel}|${(state.pullLog || []).length}|${state.myTotal}|${JSON.stringify(state.discard)}|${JSON.stringify(state.hint)}|${force}`;
+  const key = `${mode}|${state.roundNumber}|${JSON.stringify(state.bids)}|${(state.auction || []).length}|${passSelection.join(',')}|${caboSelection.join(',')}|${pullPick}|${bridgeLevel}|${(state.pullLog || []).length}|${state.pull ? `${state.pull.step}${state.pull.choices}` : ''}|${state.myTotal}|${JSON.stringify(state.discard)}|${JSON.stringify(state.hint)}|${force}`;
   if (panel.dataset.key === key) return;
   panel.dataset.key = key;
   const builders = {
@@ -920,11 +982,20 @@ function passPanel(state) {
 
 function pullPanel(state) {
   const p = state.pull;
-  const mine = Object.entries(state.owedCounts || {}).filter(([k]) => Number(k.split('>')[0]) === mySeat).reduce((a, [, n]) => a + n, 0);
+  const left = Object.entries(state.owedCounts || {}).filter(([k]) => Number(k.split('>')[0]) === mySeat).reduce((a, [, n]) => a + n, 0);
+  const who = `<b>${escapeHTML(seatName(state, p.to))}</b>`;
+  const more = left > 1 ? ` (${left} pulls to go)` : '';
+  if (p.step === 'take') {
+    const backs = Array.from({ length: p.choices }, (_, i) => `<button type="button" class="card back pull-back" data-pull-index="${i}" aria-label="Draw card ${i + 1} of ${p.choices}"></button>`).join('');
+    return `${head(`Draw a card from ${escapeHTML(seatName(state, p.to))}`)}
+      <p class="panel-context">You beat your target last deal${more}. Their cards are shuffled face down: pick any one. It's luck of the draw.</p>
+      <div class="pull-row">${backs}</div>`;
+  }
   const pick = pullPick ? cardFromId(pullPick) : null;
-  return `${head('Pull a card')}
-    <p class="panel-context">You beat your target last deal: ${plural(mine, 'pull')} from <b>${escapeHTML(seatName(state, p.to))}</b>. Give any card; they must return their highest card of that suit (your own card, if they have nothing higher).</p>
-    <div class="choice-row"><button type="button" class="btn btn-primary" data-act="pull"${pick ? '' : ' disabled'}>${pick ? `Give ${cardText(pick)}` : 'Tap a card in your hand'}</button></div>`;
+  const taken = p.taken ? `You drew the <b>${cardText(p.taken)}</b>. ` : '';
+  return `${head(`Give ${escapeHTML(seatName(state, p.to))} a card`)}
+    <p class="panel-context">${taken}Now give ${who} any card from your hand: your weakest, usually.</p>
+    <div class="choice-row"><button type="button" class="btn btn-primary" data-act="give"${pick ? '' : ' disabled'}>${pick ? `Give ${cardText(pick)}` : 'Tap a card in your hand'}</button></div>`;
 }
 
 // Cabo: two steps, then the call.
@@ -1026,11 +1097,19 @@ byId('panel').addEventListener('click', (e) => {
       if (lastState) renderTable(lastState);
     });
     renderTable(state);
-  } else if (t('[data-act="pull"]') && pullPick) {
+  } else if (t('[data-pull-index]')) {
+    const el = t('[data-pull-index]');
+    playSfx('card');
+    lastPullRect = el.getBoundingClientRect();
+    byId('panel').classList.add('hidden');
+    sendAction({ type: 'pull', index: Number(el.dataset.pullIndex) });
+  } else if (t('[data-act="give"]') && pullPick) {
     const cardId = pullPick;
+    const el = byId('hand').querySelector(`[data-id="${cardId}"]`);
+    lastGiveRect = el ? el.getBoundingClientRect() : null;
     pullPick = null;
     playSfx('card');
-    sendAction({ type: 'pull', cardId });
+    sendAction({ type: 'give', cardId });
   } else if (t('[data-act="cabo"]') && !t('[data-act="cabo"]').disabled) {
     caboSelection = [];
     sendAction({ type: 'cabo' });
@@ -1077,7 +1156,7 @@ function renderSide(state) {
   byId('scoreBoard').innerHTML = `${html}<p class="sb-goal">${goals[state.gameType] || ''}</p>`;
 
   // This round
-  byId('roundTitle').textContent = `${roundWord(state.gameType)} ${state.roundNumber}${countedRounds(state.gameType) ? ` of ${state.totalRounds}` : ''}`;
+  byId('roundTitle').textContent = roundLabel(state);
   byId('roundInfo').innerHTML = roundInfoHTML(state);
   if (!moveLog.length) renderLog();
 }
@@ -1267,16 +1346,26 @@ function handleTransitions(prev, next) {
       showBubble(next.trumpCallerSeat, `${suitHTML(next.trumpSuit)} trump`);
       addLog(next, next.trumpCallerSeat, `<b>${escapeHTML(seatName(next, next.trumpCallerSeat))}</b> called ${suitHTML(next.trumpSuit, true)}`);
     }
+    // A pull: the card drawn blind flies to the puller, then the card given flies back.
+    const pp = prev.pull;
+    const np = next.pull;
+    if (pp && np && pp.step === 'take' && np.step === 'give' && pp.from === np.from && pp.to === np.to) {
+      flyCard(np.to, np.from, np.from === mySeat ? np.taken : null, np.from === mySeat ? lastPullRect : null);
+      if (np.from !== mySeat) showBubble(np.from, 'Drew a card', 1600);
+      lastPullRect = null;
+    }
     const log = next.pullLog || [];
     for (const p of log.slice((prev.pullLog || []).length)) {
+      const knows = p.from === mySeat || p.to === mySeat;
+      flyCard(p.from, p.to, knows ? p.gave : null, p.from === mySeat ? lastGiveRect : null);
+      if (p.from === mySeat) lastGiveRect = null;
       if (p.gave && p.from === mySeat) {
-        showToast(`You gave ${seatName(next, p.to)} the ${cardName(p.gave)} and got back the ${cardName(p.got)}.`, 3600);
-        addLog(next, mySeat, `You gave ${cardText(p.gave)} and got back ${cardText(p.got)}`);
+        addLog(next, mySeat, `You drew ${cardText(p.took)} from ${escapeHTML(seatName(next, p.to))} and gave ${cardText(p.gave)}`, `You gave the ${cardName(p.gave)}`);
       } else if (p.gave && p.to === mySeat) {
-        showToast(`${seatName(next, p.from)} gave you the ${cardName(p.gave)} and took your ${cardName(p.got)}.`, 3600);
-        addLog(next, p.from, `<b>${escapeHTML(seatName(next, p.from))}</b> gave you ${cardText(p.gave)}, took ${cardText(p.got)}`);
+        showToast(`${seatName(next, p.from)} drew your ${cardName(p.took)} and gave you the ${cardName(p.gave)}.`, 3800);
+        addLog(next, p.from, `<b>${escapeHTML(seatName(next, p.from))}</b> drew your ${cardText(p.took)}, gave you ${cardText(p.gave)}`);
       } else {
-        addLog(next, p.from, `<b>${escapeHTML(seatName(next, p.from))}</b> pulls a card from ${escapeHTML(seatName(next, p.to))}`);
+        addLog(next, p.from, `<b>${escapeHTML(seatName(next, p.from))}</b> pulls a card from ${escapeHTML(seatName(next, p.to))} and gives one back`);
       }
     }
   }
@@ -1331,6 +1420,34 @@ function dealAnimation(state) {
   }
   const hand = byId('hand');
   hand.animate([{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], { duration: 380, delay: i * 55, fill: 'backwards', easing: 'ease-out' });
+}
+
+/** One card flies from one seat to another (your seat means your hand), face up if
+ * you are allowed to see it. `fromRect` overrides where it starts. */
+function flyCard(fromSeat, toSeat, face = null, fromRect = null) {
+  if (currentScreen !== 'table') return;
+  playSfx('cardOther');
+  if (reducedMotion.matches) return;
+  const rectOf = (seat) => (seat === mySeat ? byId('hand').getBoundingClientRect() : seatRect(seat));
+  const a = fromRect || rectOf(fromSeat);
+  const b = rectOf(toSeat);
+  if (!a || !b) return;
+  const w = 54;
+  const ax = a.left + a.width / 2;
+  const ay = a.top + a.height / 2;
+  const card = document.createElement('div');
+  card.className = `card fly-card${face ? '' : ' back'}`;
+  if (face) card.innerHTML = Art.card(face);
+  card.style.cssText = `position:fixed;left:${ax - w / 2}px;top:${ay - w * 0.7}px;width:${w}px;z-index:75;`;
+  byId('reactionsLayer').appendChild(card);
+  const dx = b.left + b.width / 2 - ax;
+  const dy = b.top + b.height / 2 - ay;
+  card.animate([
+    { transform: 'translate(0, 0) scale(0.9) rotate(0deg)', opacity: 0 },
+    { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 40}px) scale(1.15) rotate(${dx > 0 ? 8 : -8}deg)`, opacity: 1, offset: 0.45 },
+    { transform: `translate(${dx}px, ${dy}px) scale(0.85) rotate(0deg)`, opacity: 0.2 },
+  ], { duration: 900, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'forwards' });
+  setTimeout(() => card.remove(), 950);
 }
 
 // ═══════════════════════════════════════════════════════════ RESULTS
@@ -1462,7 +1579,7 @@ function renderRoundEnd(state) {
   const ready = (state.readySeats || []).length;
   btn.classList.toggle('hidden', amSpectator || mySeat === null);
   btn.disabled = readySent;
-  btn.textContent = readySent ? (humans > 1 ? `Waiting for others (${ready} of ${humans})` : 'Dealing…') : `Next ${word.toLowerCase()}`;
+  btn.textContent = readySent ? (humans > 1 ? t('Waiting for others ({n} of {m})', { n: ready, m: humans }) : t('Dealing…')) : t(`Next ${word.toLowerCase()}`);
   if (modal.classList.contains('hidden')) openModal('roundEndModal');
   tickRoundEnd(state);
 }
@@ -1579,7 +1696,7 @@ function openRules(game) {
   if (!r) return;
   const [cards, note] = SCENES[game] || [[], ''];
   byId('rulesMark').innerHTML = Art.gameMark(game);
-  byId('rulesTitle').textContent = `How to play ${GAME_NAMES[game]}`;
+  byId('rulesTitle').textContent = t('How to play {game}', { game: GAME_NAMES[game] });
   byId('rulesBody').innerHTML = `
     <p class="rules-goal">${r.summary}</p>
     <div class="rules-scene">${cards.map((id) => miniCardHTML(cardFromId(id))).join('')}<span class="note">${note}</span></div>

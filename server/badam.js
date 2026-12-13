@@ -201,6 +201,7 @@ function getPublicState(game, viewerSeat) {
     handCounts: game.hands.map((h) => h.length),
     layout: game.layout,
     history: game.history.slice(-24),
+    moveCount: game.history.length, // the history above is only the latest moves
     lastMove: game.history[game.history.length - 1] || null,
     scores: game.scores,
     currentSeat: game.currentSeat,

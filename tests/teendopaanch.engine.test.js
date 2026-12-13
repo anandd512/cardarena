@@ -54,27 +54,51 @@ test('Teen Do Paanch: who pulls from whom after a deal', () => {
   assert.deepEqual(tdp.owedFrom([0, 0, 0]), []);
 });
 
-test('Teen Do Paanch: a pull hands back the highest card of the suit given', () => {
+test('Teen Do Paanch: a pull draws one card blind, then gives any card back', () => {
   const g = tdp.createGame('T', {});
   g.players = [{ name: 'A' }, { name: 'B' }, { name: 'C' }];
-  g.phase = 'pulling';
-  g.trumpSuit = 'hearts';
   g.dealerSeat = 2;
-  g.owed = [{ from: 0, to: 1 }, { from: 0, to: 2 }];
-  g.currentSeat = 0;
+  g.trumpSuit = 'hearts';
+  g.stock = [];
   g.hands = [cards('8c 9d 7s'), cards('Ac Kc 9h'), cards('8d 10s Js')];
-  assert.ok(!tdp.pull(g, 0, '8_clubs').error);
-  assert.ok(g.hands[0].some((c) => id(c) === 'A_clubs'), 'got the ace of clubs back');
-  assert.ok(g.hands[1].some((c) => id(c) === '8_clubs'));
-  // Nothing higher in diamonds than the 9 we give: it comes straight back.
-  assert.ok(!tdp.pull(g, 0, '9_diamonds').error);
-  assert.ok(g.hands[0].some((c) => id(c) === '9_diamonds'));
+  g.owed = [{ from: 0, to: 1 }, { from: 0, to: 2 }];
+  g.phase = 'trump_selection';
+  g.currentSeat = 0;
+  // Starting play with pulls owed goes to the pulling phase.
+  g.hands[0].push(...cards('7h'));
+  g.phase = 'pulling';
+  g.pullStep = null;
+  tdp.applyAction(g, 0, { type: 'give', cardId: '8_clubs' }); // too early: must draw first
+  assert.ok(tdp.giveCard(g, 0, '8_clubs').error);
+
+  // Begin the first pull the way the engine does.
+  g.currentSeat = 0;
+  g.pullStep = 'take';
+  g.pullOrder = ['K_clubs', 'A_clubs', '9_hearts'];
+  assert.ok(tdp.takeCard(g, 0, 7).error, 'only one of their cards');
+  assert.ok(tdp.takeCard(g, 1, 0).error, 'only the puller draws');
+  assert.ok(!tdp.takeCard(g, 0, 1).error);
+  assert.ok(g.hands[0].some((c) => id(c) === 'A_clubs'), 'drew the card at that position');
+  assert.ok(!g.hands[1].some((c) => id(c) === 'A_clubs'));
+  assert.equal(g.pullStep, 'give');
+  const view = tdp.getPublicState(g, 0);
+  assert.equal(view.pull.taken.rank, 'A', 'the puller sees what they drew');
+  assert.equal(tdp.getPublicState(g, 2).pull.taken, null, 'others do not');
+  assert.ok(!tdp.giveCard(g, 0, '7_spades').error);
+  assert.ok(g.hands[1].some((c) => id(c) === '7_spades'));
+  assert.equal(g.pullLog.length, 1);
+  assert.equal(g.pullLog[0].took.rank, 'A');
+  // Next pull, from seat 2: their cards are shuffled into a fresh blind order.
+  assert.equal(g.currentSeat, 0);
+  assert.equal(g.pullStep, 'take');
+  assert.equal(g.pullOrder.length, 3);
+  assert.ok(!tdp.takeCard(g, 0, 0).error);
+  assert.ok(!tdp.giveCard(g, 0, g.hands[0][0].rank + '_' + g.hands[0][0].suit).error);
   assert.equal(g.phase, 'playing');
-  assert.equal(g.pullLog.length, 2);
   // Only the two players involved see which cards moved.
-  const view = tdp.getPublicState(g, 1);
-  assert.ok(view.pullLog[0].gave);
-  assert.equal(view.pullLog[1].gave, undefined);
+  const other = tdp.getPublicState(g, 1);
+  assert.ok(other.pullLog[0].gave);
+  assert.equal(other.pullLog[1].gave, undefined);
 });
 
 test('Teen Do Paanch: each deal scores tricks minus target; highest total wins', () => {

@@ -324,7 +324,64 @@ const aiPace = (game) => AI_SPEEDS[game._aiSpeed] || 1;
 
 function dealRoundForGame(game) {
   game._roundReady = new Set();
+  game._undo = [];
   return getEngine(game).dealRound(game);
+}
+
+// ─── Practice comforts: undo and "suggest a move" ────────────────────────────
+// Before each move a practice player makes, the game is snapshotted; Undo puts the
+// table back to just before your last move (taking back the AI moves since then).
+const UNDO_LIMIT = 15;
+
+function snapshotGame(game) {
+  return structuredClone(Object.fromEntries(Object.entries(game).filter(([k]) => !k.startsWith('_'))));
+}
+
+/** Runs a player's move, remembering the table first on practice tables. */
+function withUndo(game, seat, move) {
+  const human = game._practice && game.players[seat] && !game.players[seat].isBot;
+  if (human) {
+    game._undo = game._undo || [];
+    game._undo.push(snapshotGame(game));
+    if (game._undo.length > UNDO_LIMIT) game._undo.shift();
+  }
+  const result = move();
+  if (human && result && result.error) game._undo.pop();
+  return result;
+}
+
+function canUndo(game, seat) {
+  const phases = getPhases(game);
+  return Boolean(game._practice && seat !== null && seat !== undefined && game._undo && game._undo.length
+    && game.phase !== phases.ROUND_END && game.phase !== phases.GAME_OVER);
+}
+
+function undoLastMove(game) {
+  const snap = game._undo.pop();
+  for (const [key, value] of Object.entries(snap)) game[key] = value;
+  game._gen = (game._gen || 0) + 1; // pending timers from before the undo stand down
+  game._hint = null;
+  clearTurnTimer(game.roomId);
+  scheduleTurnTimer(game);
+  broadcastState(game);
+  scheduleBot(game);
+}
+
+/** What the AI would do in this seat's place right now. */
+function suggestMove(game, seat) {
+  const engine = getEngine(game);
+  const phases = getPhases(game);
+  if (engine.applyAction) return { action: botAction(game, seat) };
+  // The AI samples possible deals, so reuse the hint already shown for this turn.
+  const hint = practiceHint(game, seat);
+  if (hint && hint.bid !== undefined && hint.bid !== null) return { bid: hint.bid };
+  if (hint && hint.trump) return { suit: hint.trump };
+  if (hint && hint.pass) return { pass: hint.pass };
+  if (phases.PASSING && game.phase === phases.PASSING) return { pass: botPass(game, seat) };
+  if (game.phase === phases.BIDDING) return { bid: botBid(game, seat) };
+  if (game.phase === phases.TRUMP_SELECTION) return { suit: botChooseTrump(game, seat) };
+  if (game.phase === phases.PLAYING) return { cardId: botChooseCard(game, game.currentSeat) };
+  return null;
 }
 
 function placeBidForGame(game, seat, bid) {
@@ -415,6 +472,7 @@ function publicState(game, seat) {
   state.hostSeat = hostSeat(game);
   state.turnSeconds = Math.round(turnMs(game) / 1000);
   state.aiSpeed = game._aiSpeed;
+  state.canUndo = canUndo(game, seat);
   state.isPractice = Boolean(game._practice);
   state.readySeats = game._roundReady ? [...game._roundReady] : [];
   state.nextRoundAt = game.phase === getPhases(game).ROUND_END && game._nextRoundTimer ? game._nextRoundAt : null;
@@ -559,8 +617,9 @@ function handleActionResult(game, result) {
     game.turnDeadlineTs = Date.now() + BIDDING_PAUSE_MS;
     game.turnDurationMs = BIDDING_PAUSE_MS;
     broadcastState(game);
+    const gen = game._gen;
     setTimeout(() => {
-      if (rooms.get(game.roomId) !== game) return;
+      if (rooms.get(game.roomId) !== game || game._gen !== gen) return;
       if (game.phase !== 'bidding_pause') return;
       advanceAfterBiddingPauseForGame(game);
       // Start the trump timer first, so the state clients receive carries its deadline.
@@ -574,8 +633,9 @@ function handleActionResult(game, result) {
   if (result && result.trickComplete) {
     clearTurnTimer(game.roomId);
     game.turnDeadlineTs = null;
+    const gen = game._gen;
     setTimeout(() => {
-      if (rooms.get(game.roomId) !== game) return;
+      if (rooms.get(game.roomId) !== game || game._gen !== gen) return;
       const advance = advanceAfterTrickPauseForGame(game);
       broadcastState(game);
 
@@ -623,9 +683,11 @@ function scheduleBot(game) {
     if (!player || !player.isBot) continue;
     const phase = game.phase;
     const turn = game.currentSeat;
+    const gen = game._gen;
     setTimeout(() => {
-      // Re-validate; a human may have acted in between, or a rematch replaced the game
-      if (rooms.get(game.roomId) !== game) return;
+      // Re-validate; a human may have acted in between, a rematch replaced the game, or
+      // the player undid a move
+      if (rooms.get(game.roomId) !== game || game._gen !== gen) return;
       if (game.phase !== phase || game.currentSeat !== turn) return;
       if (!pendingActors(game).includes(actor)) return;
       const current = game.players[actor];
@@ -877,7 +939,7 @@ io.on('connection', (socket) => {
   socket.on('placeBid', ({ bid } = {}, cb) => {
     const { info, game } = roomForSocket(socket);
     if (!game || info.isSpectator) return reply(cb, { error: 'Not a player' });
-    const result = placeBidForGame(game, info.seat, bid);
+    const result = withUndo(game, info.seat, () => placeBidForGame(game, info.seat, bid));
     if (result.error) return reply(cb, result);
     broadcastState(game);
     reply(cb, { ok: true });
@@ -888,7 +950,7 @@ io.on('connection', (socket) => {
   socket.on('chooseTrump', ({ suit } = {}, cb) => {
     const { info, game } = roomForSocket(socket);
     if (!game || info.isSpectator) return reply(cb, { error: 'Not a player' });
-    const result = chooseTrumpForGame(game, info.seat, suit);
+    const result = withUndo(game, info.seat, () => chooseTrumpForGame(game, info.seat, suit));
     if (result.error) return reply(cb, result);
     broadcastState(game);
     reply(cb, { ok: true });
@@ -899,7 +961,7 @@ io.on('connection', (socket) => {
   socket.on('passCards', ({ cardIds } = {}, cb) => {
     const { info, game } = roomForSocket(socket);
     if (!game || info.isSpectator) return reply(cb, { error: 'Not a player' });
-    const result = passCardsForGame(game, info.seat, cardIds);
+    const result = withUndo(game, info.seat, () => passCardsForGame(game, info.seat, cardIds));
     if (result.error) return reply(cb, result);
     broadcastState(game);
     reply(cb, { ok: true });
@@ -917,7 +979,7 @@ io.on('connection', (socket) => {
       return reply(cb, { error: dummyTurn ? 'Your partner, the declarer, plays the dummy.' : 'Not your turn' });
     }
     const playSeat = engine.playSeatFor ? engine.playSeatFor(game, info.seat) : info.seat;
-    const result = playCardForGame(game, playSeat, cardId);
+    const result = withUndo(game, info.seat, () => playCardForGame(game, playSeat, cardId));
     if (result.error) return reply(cb, result);
     broadcastState(game);
     reply(cb, { ok: true });
@@ -930,11 +992,33 @@ io.on('connection', (socket) => {
   socket.on('gameAction', (action, cb) => {
     const { info, game } = roomForSocket(socket);
     if (!game || info.isSpectator) return reply(cb, { error: 'Not a player' });
-    const result = applyActionForGame(game, info.seat, action);
+    const result = withUndo(game, info.seat, () => applyActionForGame(game, info.seat, action));
     if (result.error) return reply(cb, result);
     broadcastState(game);
     reply(cb, { ok: true });
     handleActionResult(game, result);
+  });
+
+  // ── Practice: take back your last move, or ask what the AI would do ─────
+  socket.on('undo', (_payload, cb) => {
+    const { info, game } = roomForSocket(socket);
+    if (!game || info.isSpectator) return reply(cb, { error: 'Not a player' });
+    if (!canUndo(game, info.seat)) return reply(cb, { error: 'Nothing to undo' });
+    undoLastMove(game);
+    reply(cb, { ok: true });
+  });
+
+  socket.on('suggestMove', (_payload, cb) => {
+    const { info, game } = roomForSocket(socket);
+    if (!game || info.isSpectator) return reply(cb, { error: 'Not a player' });
+    if (!game._practice) return reply(cb, { error: 'Suggestions are for practice tables' });
+    if (!isActionPhase(game) || !pendingActors(game).includes(info.seat)) return reply(cb, { error: 'Wait for your turn' });
+    try {
+      reply(cb, { ok: true, suggestion: suggestMove(game, info.seat) });
+    } catch (err) {
+      console.error('[suggest] failed:', err.message);
+      reply(cb, { error: 'No suggestion right now' });
+    }
   });
 
   // ── Ready for the next round (skips the rest of the round-end pause) ────

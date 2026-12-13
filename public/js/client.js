@@ -25,7 +25,7 @@ const GAMES = {
   judgement: { name: 'Judgement', players: '4 players, in pairs', time: '20–40 min', level: 'Medium', pitch: 'Bid how many tricks your team can take, call trump, then hit your target before the other pair hits theirs.' },
   dehla: { name: 'Dehla Pakad', players: '4 players, in pairs', time: '15–30 min', level: 'Easy', pitch: 'No bidding. Win the tricks that hold the four 10s; trump is set by the first player who can\'t follow suit.' },
   badam: { name: 'Badam Satti', players: '2 to 6 players', time: '15–30 min', level: 'Easy', pitch: 'Build each suit out from its 7. Play when you can, pass when you can\'t, and be first to empty your hand.' },
-  teendopaanch: { name: 'Teen Do Paanch', players: '3 players', time: '20–30 min', level: 'Medium', pitch: 'Everyone has a target of 5, 3 or 2 tricks. Beat yours and you pull better cards from whoever fell short.' },
+  teendopaanch: { name: 'Teen Do Paanch', players: '3 players', time: '20–30 min', level: 'Medium', pitch: 'Everyone has a target of 5, 3 or 2 tricks. Beat yours and you draw cards blind from whoever fell short.' },
   cabo: { name: 'Cabo', players: '2 to 6 players', time: '15–30 min', level: 'Easy', pitch: 'Shed singles, sets and runs to get your hand to 9 or less, then call Cabo before anyone else does.' },
   spades: { name: 'Spades', players: '4 players, in pairs', time: '30–45 min', level: 'Medium', pitch: 'Bid your tricks or go Nil. Spades are always trump, and overtricks pile up as costly bags.' },
   hearts: { name: 'Hearts', players: '4 players', time: '20–40 min', level: 'Medium', pitch: 'Every player for themselves. Dodge the hearts and the Queen of Spades, or take them all.' },
@@ -84,8 +84,16 @@ function escapeHTML(value) {
   return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+const HI_UNITS = { card: 'पत्ते', trick: 'हाथ', point: 'अंक', deal: 'बाज़ी', round: 'राउंड', pull: 'खिंचाई', match: 'मैच', ten: 'दहले', bag: 'बैग', overtrick: 'अतिरिक्त हाथ', seat: 'सीट' };
 function plural(n, one, many = `${one}s`) {
+  if (I18N.lang === 'hi' && HI_UNITS[one]) return `${n} ${n === 1 && one === 'card' ? 'पत्ता' : HI_UNITS[one]}`;
   return `${n} ${n === 1 ? one : many}`;
+}
+
+/** "Deal 3 of 6" (or "Deal 3" when the match isn't a set number of deals). */
+function roundLabel(state) {
+  const word = t(roundWord(state.gameType));
+  return countedRounds(state.gameType) ? t('{word} {n} of {total}', { word, n: state.roundNumber, total: state.totalRounds }) : `${word} ${state.roundNumber}`;
 }
 
 function avatarHTML(id, cls = '') {
@@ -133,8 +141,8 @@ function fillIcons(root = document) {
 const BRAND_MARK = `<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="6" width="15" height="21" rx="3" transform="rotate(-12 12 16)" fill="#e8643c"/><rect x="12" y="5" width="15" height="21" rx="3" transform="rotate(8 20 16)" fill="#fbf8f1"/><g transform="translate(15.5 10.5) scale(.09)" fill="#1c1e26"><path d="M50 6C60 26 94 42 94 66c0 15-11 25-25 25-8 0-14-4-17-9l6 17H42l6-17c-3 5-9 9-17 9C17 91 6 81 6 66 6 42 40 26 50 6z"/></g></svg>`;
 
 // ─── Screens ────────────────────────────────────────────────────────────────
-const SCREENS = ['welcome', 'home', 'games', 'setup', 'joinScreen', 'waitingRoom', 'table'];
-const BACK_TO = { games: 'home', setup: 'games', welcome: 'home' };
+const SCREENS = ['welcome', 'home', 'games', 'setup', 'joinScreen', 'waitingRoom', 'table', 'stats'];
+const BACK_TO = { games: 'home', setup: 'games', welcome: 'home', stats: 'home' };
 let currentScreen = null;
 
 function showScreen(name) {
@@ -192,9 +200,39 @@ document.addEventListener('click', (e) => {
   const closer = e.target.closest('[data-close-modal]');
   if (closer) closeModal(closer.closest('.modal, .sheet').id);
 });
+/**
+ * The app's own confirmation dialog (instead of the browser's confirm()): resolves
+ * true if the player chose `ok`, false for `cancel`, the backdrop or Escape.
+ */
+let confirmResolve = null;
+function askConfirm({ title, body = '', ok = 'OK', cancel = 'Cancel', danger = false, icon = 'help' }) {
+  if (confirmResolve) confirmResolve(false);
+  byId('confirmIcon').innerHTML = Art.icon(icon);
+  byId('confirmIcon').classList.toggle('danger', danger);
+  byId('confirmTitle').textContent = title;
+  byId('confirmBody').textContent = body;
+  const okBtn = byId('confirmOk');
+  okBtn.textContent = ok;
+  okBtn.className = `btn btn-lg ${danger ? 'btn-danger' : 'btn-primary'}`;
+  byId('confirmCancel').textContent = cancel;
+  openModal('confirmModal');
+  setTimeout(() => byId('confirmCancel').focus({ preventScroll: true }), 60);
+  return new Promise((resolve) => { confirmResolve = resolve; });
+}
+function settleConfirm(answer) {
+  closeModal('confirmModal');
+  const resolve = confirmResolve;
+  confirmResolve = null;
+  if (resolve) resolve(answer);
+}
+byId('confirmOk').addEventListener('click', () => settleConfirm(true));
+byId('confirmCancel').addEventListener('click', () => settleConfirm(false));
+byId('confirmModal').querySelector('.modal-backdrop').addEventListener('click', () => settleConfirm(false));
+
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  for (const id of ['rulesModal', 'settingsModal', 'friendsModal']) closeModal(id);
+  if (confirmResolve) return settleConfirm(false);
+  for (const id of ['rulesModal', 'settingsModal', 'friendsModal', 'replayModal']) closeModal(id);
   byId('gameDetail').classList.remove('open');
   closeTablePopovers();
 });
@@ -285,6 +323,37 @@ function ensureAudio() {
   noiseBuffer = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.25, audioCtx.sampleRate);
   const data = noiseBuffer.getChannelData(0);
   for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) ** 3;
+  loadSamples();
+}
+
+// Recorded card sounds (Kenney "Casino Audio", CC0). Until they load, or if they
+// can't, the synthesized sounds below stand in.
+const SAMPLE_FILES = ['play-1', 'play-2', 'play-3', 'slide-1', 'slide-2', 'slide-3', 'shuffle', 'fan', 'collect'];
+const samples = {};
+function loadSamples() {
+  for (const name of SAMPLE_FILES) {
+    fetch(`/sounds/${name}.wav`)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
+      .then((buf) => new Promise((resolve, reject) => audioCtx.decodeAudioData(buf, resolve, reject)))
+      .then((decoded) => { samples[name] = decoded; })
+      .catch(() => {});
+  }
+}
+
+/** Plays a recording (a random take of `names`); false if none has loaded yet. */
+function sample(names, { vol = 1, when = 0 } = {}) {
+  if (!audioCtx || audioCtx.state !== 'running') return false;
+  const ready = [].concat(names).filter((n) => samples[n]);
+  if (!ready.length) return false;
+  const src = audioCtx.createBufferSource();
+  src.buffer = samples[ready[Math.floor(Math.random() * ready.length)]];
+  src.playbackRate.value = 0.94 + Math.random() * 0.12;
+  const gain = audioCtx.createGain();
+  gain.gain.value = vol;
+  src.connect(gain);
+  gain.connect(sfxGain);
+  src.start(audioCtx.currentTime + when);
+  return true;
 }
 
 function unlockAudio() {
@@ -332,10 +401,14 @@ function tone({ freq, type = 'sine', duration = 0.15, vol = 0.12, when = 0, atta
 function playSfx(name) {
   if (!settings.sfx) return;
   switch (name) {
-    case 'card': snap({ freq: 2400, vol: 0.55 }); snap({ when: 0.02, freq: 900, vol: 0.25, length: 0.06 }); break;
-    case 'cardOther': snap({ freq: 2100, vol: 0.4 }); break;
-    case 'deal': for (let i = 0; i < 8; i++) snap({ when: i * 0.07, freq: 2800 + (i % 3) * 300, vol: 0.28, length: 0.05 }); break;
-    case 'collect': snap({ freq: 1500, q: 0.6, vol: 0.35, length: 0.16 }); break;
+    case 'card': if (!sample(['play-1', 'play-2', 'play-3'], { vol: 1.1 })) { snap({ freq: 2400, vol: 0.55 }); snap({ when: 0.02, freq: 900, vol: 0.25, length: 0.06 }); } break;
+    case 'cardOther': if (!sample(['slide-1', 'slide-2', 'slide-3'], { vol: 0.8 })) snap({ freq: 2100, vol: 0.4 }); break;
+    case 'deal':
+      if (sample('shuffle', { vol: 0.9 })) for (let i = 0; i < 5; i++) sample(['slide-1', 'slide-2', 'slide-3'], { vol: 0.45, when: 0.75 + i * 0.11 });
+      else for (let i = 0; i < 8; i++) snap({ when: i * 0.07, freq: 2800 + (i % 3) * 300, vol: 0.28, length: 0.05 });
+      break;
+    case 'collect': if (!sample('collect', { vol: 0.75 })) snap({ freq: 1500, q: 0.6, vol: 0.35, length: 0.16 }); break;
+    case 'fan': if (!sample('fan', { vol: 0.7 })) snap({ freq: 3000, vol: 0.2, length: 0.12 }); break;
     case 'click': snap({ freq: 3600, vol: 0.18, length: 0.03 }); break;
     case 'yourTurn': tone({ freq: 660, vol: 0.09 }); tone({ freq: 990, vol: 0.07, when: 0.11, duration: 0.22 }); break;
     case 'warning': tone({ freq: 520, type: 'triangle', duration: 0.08, vol: 0.06 }); tone({ freq: 520, type: 'triangle', duration: 0.08, vol: 0.06, when: 0.16 }); break;
@@ -486,7 +559,7 @@ byId('playerName').addEventListener('keydown', (e) => { if (e.key === 'Enter') b
 // ═══════════════════════════════════════════════════════════════ HOME
 function renderHome() {
   const name = playerName();
-  byId('helloTitle').textContent = name ? `Hi ${name}, ready to play?` : 'Ready to play?';
+  byId('helloTitle').textContent = name ? t('Hi {name}, ready to play?', { name }) : t('Ready to play?');
   byId('helloAvatar').innerHTML = Art.avatar(selectedAvatar);
   const art = (ids) => ids.map((id) => avatarHTML(id, 'av-xl')).join('');
   byId('home').querySelector('.ac-friends').innerHTML = art([selectedAvatar, 'bluffer', 'shark', 'captain'].filter((v, i, a) => a.indexOf(v) === i).slice(0, 4));
@@ -563,6 +636,7 @@ function renderGameDetail() {
     <div class="gd-facts"><span class="tag">${Art.icon('clock')}${g.time}</span><span class="tag">${g.level}</span></div>
     <div class="gd-actions">
       <button class="btn btn-primary btn-lg" type="button" data-gd="continue">Continue</button>
+      <button class="btn btn-quiet" type="button" data-gd="tutorial">${Art.icon('sparkle')}${t('Learn with a tutorial')}</button>
       <button class="btn btn-quiet" type="button" data-gd="rules">How to play</button>
       <button class="btn btn-quiet" type="button" data-gd="demo">${Art.icon('eye')}Watch a demo game</button>
     </div>`;
@@ -591,6 +665,10 @@ byId('gameDetail').addEventListener('click', (e) => {
     renderSetup();
     showScreen('setup');
   }
+  if (b.dataset.gd === 'tutorial') {
+    byId('gameDetail').classList.remove('open');
+    startTutorial(selectedGame);
+  }
   if (b.dataset.gd === 'demo') {
     socket.emit('startSimulation', { gameType: selectedGame, ...lengthPayload(), aiSpeed: 'normal' }, (res) => {
       if (res.error) return showToast(res.error);
@@ -618,7 +696,8 @@ function lengthPayload() {
 function segmentedHTML(options, current) {
   return options.map(([value, label]) => {
     const on = value === current;
-    return `<button type="button" role="radio" aria-checked="${on}" data-value="${value}"${on ? ' class="selected"' : ''}>${label}</button>`;
+    const text = String(label).replace(/^(Short|Standard|Long|No limit)/, (w) => t(w));
+    return `<button type="button" role="radio" aria-checked="${on}" data-value="${value}"${on ? ' class="selected"' : ''}>${text}</button>`;
   }).join('');
 }
 
@@ -706,6 +785,29 @@ byId('btnCreate').addEventListener('click', () => {
   else create();
 });
 
+/** A tutorial is a practice table (relaxed AI, no clock, shortest match) with the
+ * coach on: every tip, and a suggested move on each of your turns. */
+function startTutorial(game) {
+  selectedGame = game;
+  mode = 'practice';
+  const go = () => socket.emit('createRoom', {
+    playerName: playerName(),
+    gameType: game,
+    [MATCH_LENGTHS[game].key]: MATCH_LENGTHS[game].options[0][0],
+    playerCount: DEFAULT_PLAYERS[game] || 4,
+    avatar: selectedAvatar,
+    turnSeconds: 0,
+    aiSpeed: 'relaxed',
+    practice: true,
+  }, (res) => {
+    if (res.error) return showToast(res.error);
+    try { sessionStorage.setItem('cg_tutorial', res.roomId); } catch (_) { /* private mode */ }
+    enterRoom(res.roomId, res.seat, false);
+  });
+  if (!profileComplete()) openWelcome(go);
+  else go();
+}
+
 // ═══════════════════════════════════════════════════════════ INVITE LINK
 let joinCode = null;
 
@@ -787,6 +889,7 @@ function persistSession(name) {
 
 function clearSession() {
   try {
+    sessionStorage.removeItem('cg_tutorial');
     sessionStorage.removeItem('cg_room');
     sessionStorage.removeItem('cg_name');
   } catch (_) { /* private mode */ }
@@ -799,6 +902,7 @@ function enterRoom(roomId, seat, spectator) {
   lastState = null;
   readySent = false;
   if (typeof resetTable === 'function') resetTable();
+  if (typeof resetExtras === 'function') resetExtras();
   if (!spectator) persistSession(playerName() || byId('joinName').value.trim());
   history.replaceState(null, '', `/t/${roomId}`);
   byId('spectatorPill').classList.toggle('hidden', !spectator);
@@ -807,9 +911,20 @@ function enterRoom(roomId, seat, spectator) {
 }
 
 /** Really leave: tell the server (so no AI-held seat waits for us), forget the session. */
-function leaveTable({ confirmFirst } = {}) {
+async function leaveTable({ confirmFirst } = {}) {
   if (confirmFirst && !amSpectator && lastState && lastState.phase !== 'waiting' && lastState.phase !== 'game_over') {
-    if (!confirm('Leave the table? An AI player will take over your seat.')) return;
+    const practice = lastState.isPractice;
+    const sure = await askConfirm({
+      title: t('Leave the table?'),
+      body: practice
+        ? t('This practice game ends when you leave.')
+        : t('An AI player takes your seat so the others can keep playing.'),
+      ok: t('Leave table'),
+      cancel: t('Keep playing'),
+      danger: true,
+      icon: 'leave',
+    });
+    if (!sure) return;
   }
   clearSession();
   let done = false;
@@ -1018,9 +1133,15 @@ function inviteFriend(code, name) {
   });
 }
 
-function goToTable(code) {
+async function goToTable(code) {
   const busy = myRoomId && !amSpectator && lastState && !['waiting', 'game_over'].includes(lastState.phase);
-  if (busy && !confirm('Leave your current game to join your friend? An AI player will take your seat.')) return;
+  if (busy && !(await askConfirm({
+    title: t('Join your friend?'),
+    body: t('You\'ll leave this game, and an AI player takes your seat.'),
+    ok: t('Join friend'),
+    cancel: t('Keep playing'),
+    icon: 'users',
+  }))) return;
   const go = () => { location.href = `/t/${code}?autojoin=1`; };
   if (myRoomId) {
     clearSession();
@@ -1136,9 +1257,13 @@ socket.on('gameState', (state) => {
   if (currentScreen !== 'table') showScreen('table');
   handleTransitions(prev, state);
   renderTable(state);
+  if (typeof afterState === 'function') afterState(prev, state);
 });
 
-socket.on('gameOver', ({ winningTeam, winningSeats, scores }) => renderGameOver(winningTeam, scores, winningSeats));
+socket.on('gameOver', ({ winningTeam, winningSeats, scores }) => {
+  if (typeof recordMatch === 'function') recordMatch(lastState, { winningTeam, winningSeats });
+  renderGameOver(winningTeam, scores, winningSeats);
+});
 socket.on('rematchStarted', ({ by, swapped }) => {
   closeModal('gameOverModal');
   resetTable();
@@ -1233,11 +1358,29 @@ window.CardArena = {
   goToTable: (code) => goToTable(code),
   presenceText: (p) => presenceText(p),
   currentTable: () => myRoomId,
+  confirm: (opts) => askConfirm(opts),
 };
 
 document.addEventListener('DOMContentLoaded', () => {
+  I18N.watch();
   applySettings();
   route();
+});
+
+// Language and tips (settings sheet)
+for (const b of $$('[data-value]', byId('langPicker'))) {
+  const on = b.dataset.value === I18N.lang;
+  b.classList.toggle('selected', on);
+  b.setAttribute('aria-checked', String(on));
+}
+byId('langPicker').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-value]');
+  if (b && b.dataset.value !== I18N.lang) I18N.setLang(b.dataset.value);
+});
+byId('btnResetTips').addEventListener('click', () => {
+  try { localStorage.setItem('cg_tips_seen', '[]'); } catch (_) { /* private mode */ }
+  if (typeof tipsSeen !== 'undefined') tipsSeen.clear();
+  showToast(I18N.lang === 'hi' ? 'सुझाव अगली बार फिर दिखेंगे।' : 'Tips will show again next time you play.');
 });
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {

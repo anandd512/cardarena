@@ -6,8 +6,7 @@
  * trick is worth the same to everyone, so each seat simply maximises its own tricks.
  *
  * What the AI knows beyond the cards played: which cards changed hands in pulls it took
- * part in, and that a pulled player returned their highest card of the suit (so they
- * hold nothing above it).
+ * part in (the card it drew blind and the card it gave, or the card drawn from it).
  */
 
 const core = require('../core');
@@ -28,26 +27,18 @@ const rules = {
   observe(game, k) {
     k.trumpSuit = game.trumpSuit;
     k.targets = [...game.targets];
-    k.cap = [{}, {}, {}]; // seat → suit → highest value they can hold
+    const mine = new Set(game.hands[k.seat].map(cardId));
     for (const p of game.pullLog || []) {
       if (!p.gave) continue; // a pull between the other two: cards unseen
-      const same = cardId(p.gave) === cardId(p.got);
-      if (p.from === k.seat && !same) {
-        (k.pinned[p.to] = k.pinned[p.to] || []).push({ ...p.gave });
-        const cap = k.cap[p.to][p.got.suit];
-        k.cap[p.to][p.got.suit] = cap === undefined ? p.got.value : Math.min(cap, p.got.value);
-      }
-      if (p.to === k.seat && !same) (k.pinned[p.from] = k.pinned[p.from] || []).push({ ...p.got });
+      // We gave them a card: they hold it (unless it came back to us later).
+      if (p.from === k.seat && !mine.has(cardId(p.gave))) (k.pinned[p.to] = k.pinned[p.to] || []).push({ ...p.gave });
+      // They drew a card from us: they hold it.
+      if (p.to === k.seat && !mine.has(cardId(p.took))) (k.pinned[p.from] = k.pinned[p.from] || []).push({ ...p.took });
     }
   },
   simFields: (k) => ({ trumpSuit: k.trumpSuit, targets: k.targets }),
   afterTrick() {},
   utility: (sim, seat) => sim.tricks[seat] - sim.targets[seat],
-  /** Returned their highest card of a suit in a pull: nothing above it (unless dealt since). */
-  weight(k, s, card) {
-    const cap = k.cap[s][card.suit];
-    return cap !== undefined && card.value > cap ? 0.05 : 1;
-  },
   policy,
   readTrick,
 };
@@ -124,32 +115,32 @@ function chooseTrump(game, seat, opts = {}) {
   return engine.SUITS.slice().sort((a, b) => totals[b] - totals[a] || count(b) - count(a))[0];
 }
 
-// ─── Pulling: which card to hand over ────────────────────────────────────────
+// ─── Pulling: draw blind, then give back the least useful card ──────────────
+/** The draw is blind (the other hand is shuffled face down), so any card will do. */
+function choosePullIndex(game, rng) {
+  const n = game.pullOrder.length;
+  return Math.floor(rng() * n);
+}
+
 /**
- * The other player must return their highest card of the suit we give. Give the card
- * whose suit most likely brings back something much better (ideally a high trump),
- * judged over sampled deals of their hand.
+ * Give back the card we'll miss least: a low card, not a trump, ideally the last of
+ * a short suit (so we can trump that suit later) and never a sure winner.
  */
-function choosePull(game, seat, opts = {}) {
-  const rng = opts.rng || core.makeRng(opts.seed);
-  const samples = opts.pullSamples ?? 60;
-  const to = game.owed[0].to;
-  const k = core.observe(game, seat, rules);
+function chooseGift(game, seat) {
   const hand = game.hands[seat];
   const trump = game.trumpSuit;
-  const gain = new Map(hand.map((c) => [cardId(c), 0]));
-  for (let n = 0; n < samples; n++) {
-    const hidden = core.sampleHidden(k, rules, rng);
-    for (const c of hand) {
-      let back = c;
-      for (const h of hidden[to]) if (h.suit === c.suit && h.value > back.value) back = h;
-      gain.set(cardId(c), gain.get(cardId(c)) + val(back, trump) - val(c, trump));
-    }
-  }
+  const played = new Set();
   let best = hand[0];
+  let bestScore = Infinity;
   for (const c of hand) {
-    const d = gain.get(cardId(c)) - gain.get(cardId(best));
-    if (d > 1e-9 || (Math.abs(d) <= 1e-9 && val(c, trump) < val(best, trump))) best = c;
+    let score = val(c, trump);
+    const count = suitCount(hand, c.suit);
+    if (c.suit !== trump && count === 1) score -= 4; // giving it makes a void
+    if (isMaster(c, hand, played)) score += 8;
+    if (score < bestScore) {
+      bestScore = score;
+      best = c;
+    }
   }
   return cardId(best);
 }
@@ -157,8 +148,11 @@ function choosePull(game, seat, opts = {}) {
 /** Whatever this seat must do now. */
 function chooseAction(game, seat, opts = {}) {
   if (game.phase === engine.GAME_PHASES.TRUMP_SELECTION) return { type: 'trump', suit: chooseTrump(game, seat, opts) };
-  if (game.phase === engine.GAME_PHASES.PULLING) return { type: 'pull', cardId: choosePull(game, seat, opts) };
+  if (game.phase === engine.GAME_PHASES.PULLING) {
+    if (game.pullStep === 'take') return { type: 'pull', index: choosePullIndex(game, opts.rng || core.makeRng(opts.seed)) };
+    return { type: 'give', cardId: chooseGift(game, seat) };
+  }
   return { type: 'play', cardId: cardId(core.chooseCard(game, seat, rules, opts)) };
 }
 
-module.exports = { rules, chooseTrump, choosePull, chooseAction, policy };
+module.exports = { rules, chooseTrump, chooseGift, chooseAction, policy };

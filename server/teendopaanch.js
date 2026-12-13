@@ -9,8 +9,8 @@
  * next player 3, and the dealer 2. Follow suit if you can; trump wins.
  *
  * From the second deal, a player who beat their target "pulls" from a player who fell
- * short, once per trick: they hand over any card, and the other player must give back
- * their highest card of that suit (possibly the card they were just given).
+ * short, once per trick: they draw one card blind from the other player's hand (pure
+ * luck: the cards are shuffled and face down), then give back any card they choose.
  *
  * Score: each deal adds (tricks taken − target). The highest total after the agreed
  * number of deals wins.
@@ -86,6 +86,9 @@ function createGame(roomId, options = {}) {
     roundNumber: 0,
     totalRounds: clampRounds(options.totalRounds),
     owed: [], // pulls due this deal: [{ from, to }], one per trick
+    pullStep: null, // 'take' (draw blind from the other player) then 'give' (hand one back)
+    pullOrder: [], // the other player's cards, shuffled, for the blind draw
+    pullTaken: null,
     pullLog: [],
     lastTrickWinner: null,
     lastRoundSummary: null,
@@ -139,7 +142,7 @@ function chooseTrump(game, seat, suit) {
   _log(game, `${name(game, seat)} calls ${suit} trump.`);
   if (game.owed.length) {
     game.phase = GAME_PHASES.PULLING;
-    game.currentSeat = game.owed[0].from;
+    beginPull(game);
   } else {
     startPlay(game);
   }
@@ -151,17 +154,35 @@ function startPlay(game) {
   game.currentSeat = (game.dealerSeat + 1) % PLAYERS; // the trump caller leads
 }
 
-/** The card the pulled player must hand back: their highest of the suit given. */
-function returnCard(hand, suit) {
-  let best = null;
-  for (const c of hand) if (c.suit === suit && (!best || c.value > best.value)) best = c;
-  return best;
+/** Sets up the next pull: the puller draws blind from a shuffled copy of the other hand. */
+function beginPull(game) {
+  const { from, to } = game.owed[0];
+  game.currentSeat = from;
+  game.pullStep = 'take';
+  game.pullTaken = null;
+  game.pullOrder = shuffle(game.hands[to].map(id));
 }
 
-/** A player who was up last deal gives a card; the player who was down returns their
- * highest card of that suit. */
-function pull(game, seat, cardId) {
-  if (game.phase !== GAME_PHASES.PULLING) return { error: 'No cards to pull now' };
+/** Step 1: draw the card at `index` (blind) from the other player's hand. */
+function takeCard(game, seat, index) {
+  if (game.phase !== GAME_PHASES.PULLING || game.pullStep !== 'take') return { error: 'No card to draw now' };
+  if (seat !== game.currentSeat) return { error: 'Not your pull' };
+  const n = game.pullOrder.length;
+  if (!Number.isInteger(index) || index < 0 || index >= n) return { error: 'Pick one of their cards' };
+  const { to } = game.owed[0];
+  const cardId = game.pullOrder[index];
+  const hand = game.hands[to];
+  const taken = hand.splice(hand.findIndex((c) => id(c) === cardId), 1)[0];
+  game.hands[seat].push(taken);
+  sortHand(game.hands[seat], game.trumpSuit);
+  game.pullTaken = { ...taken };
+  game.pullStep = 'give';
+  return { ok: true };
+}
+
+/** Step 2: give the other player any card from your hand. */
+function giveCard(game, seat, cardId) {
+  if (game.phase !== GAME_PHASES.PULLING || game.pullStep !== 'give') return { error: 'Draw a card first' };
   if (seat !== game.currentSeat) return { error: 'Not your pull' };
   const hand = game.hands[seat];
   const idx = hand.findIndex((c) => id(c) === cardId);
@@ -169,15 +190,14 @@ function pull(game, seat, cardId) {
   const { to } = game.owed[0];
   const [gave] = hand.splice(idx, 1);
   game.hands[to].push(gave);
-  const back = returnCard(game.hands[to], gave.suit);
-  game.hands[to].splice(game.hands[to].indexOf(back), 1);
-  hand.push(back);
-  sortHand(hand, game.trumpSuit);
   sortHand(game.hands[to], game.trumpSuit);
-  game.pullLog.push({ from: seat, to, gave: { ...gave }, got: { ...back } });
+  game.pullLog.push({ from: seat, to, took: game.pullTaken, gave: { ...gave } });
   game.owed.shift();
-  _log(game, `${name(game, seat)} pulls a card from ${name(game, to)}.`);
-  if (game.owed.length) game.currentSeat = game.owed[0].from;
+  game.pullStep = null;
+  game.pullTaken = null;
+  game.pullOrder = [];
+  _log(game, `${name(game, seat)} pulls a card from ${name(game, to)} and gives one back.`);
+  if (game.owed.length) beginPull(game);
   else startPlay(game);
   return { ok: true, pulled: true };
 }
@@ -280,10 +300,12 @@ function scoreRound(game) {
   return { ok: true, roundEnd: true, gameOver: true, winningTeam: null, winningSeats, scores: [...game.scores] };
 }
 
-/** One entry point for every move: { type: 'trump', suit } | { type: 'pull', cardId } | { type: 'play', cardId }. */
+/** One entry point for every move: { type: 'trump', suit } | { type: 'pull', index } (draw
+ * blind) | { type: 'give', cardId } | { type: 'play', cardId }. */
 function applyAction(game, seat, action = {}) {
   if (action.type === 'trump') return chooseTrump(game, seat, action.suit);
-  if (action.type === 'pull') return pull(game, seat, action.cardId);
+  if (action.type === 'pull') return takeCard(game, seat, action.index);
+  if (action.type === 'give') return giveCard(game, seat, action.cardId);
   if (action.type === 'play') return playCard(game, seat, action.cardId);
   return { error: 'Unknown move' };
 }
@@ -314,7 +336,14 @@ function getPublicState(game, viewerSeat) {
     lastTrickWinner: game.lastTrickWinner,
     lastRoundSummary: game.lastRoundSummary,
     // Pulls: everyone sees who pulls from whom; only the two players see the cards.
-    pull: pulling ? { from: pulling.from, to: pulling.to, left: game.owed.length } : null,
+    pull: pulling ? {
+      from: pulling.from,
+      to: pulling.to,
+      left: game.owed.length,
+      step: game.pullStep,
+      choices: game.pullOrder.length,
+      taken: seated && viewerSeat === pulling.from ? game.pullTaken : null,
+    } : null,
     owedCounts: game.owed.reduce((acc, o) => { acc[`${o.from}>${o.to}`] = (acc[`${o.from}>${o.to}`] || 0) + 1; return acc; }, {}),
     pullLog: game.pullLog.map((p) => (seated && (p.from === viewerSeat || p.to === viewerSeat) ? p : { from: p.from, to: p.to })),
     turnDeadlineTs: game.turnDeadlineTs,
@@ -342,7 +371,8 @@ module.exports = {
   createGame,
   dealRound,
   chooseTrump,
-  pull,
+  takeCard,
+  giveCard,
   playCard,
   applyAction,
   getLegalCards,
@@ -350,7 +380,6 @@ module.exports = {
   trickWinner,
   targetsFor,
   owedFrom,
-  returnCard,
   advanceAfterTrickPause,
   getPublicState,
 };

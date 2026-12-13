@@ -18,8 +18,13 @@ Taash night, online. Real-time multiplayer for the Indian card games we grew up 
   - Hearts, for four (passing left, right, across or not at all, shooting the moon, play to 50 or 100).
   - Badam Satti, for 2 to 6: build the suits out from the sevens; cards left in your hand count against you.
   - Cabo, for 2 to 6 (the Yaniv family, with two jokers): shed singles, sets and runs, and call Cabo with 9 or less.
-  - Teen Do Paanch, for 3: targets of 5, 3 and 2 tricks, trump called from the first five cards, and pulls from whoever fell short.
-- A 60-second "How to play" for each game, and a practice mode against AI that suggests bids, calls, trump and Hearts passes.
+  - Teen Do Paanch, for 3: targets of 5, 3 and 2 tricks, trump called from the first five cards, and pulls from whoever fell short (draw one of their cards blind, then hand back any card you like).
+- A 60-second "How to play" for each game, first-play tips at the table, and a **tutorial** for every game: a practice table where a coach suggests each of your moves.
+- **Practice comforts.** Against the AI you can **undo** your last move and ask for a **suggested move** at any time; the AI's choice lights up in green.
+- **Replays.** Step or play through the deal you just finished, trick by trick, with your hand alongside.
+- **Stats and achievements**, kept on your device: matches, wins, streaks, win rate by game, and 14 achievements (shoot the moon, make a slam, call Cabo and win…).
+- **English and हिन्दी**, including the rules of every game.
+- **Recorded card sounds** (Kenney's CC0 "Casino Audio"), with synthesized sounds as a fallback.
 - **AI players worth playing against.** They count cards, read bids and the auction, notice who can't follow or didn't take a cheap trick, keep high cards for later instead of wasting them, cover a partner's Nil and dodge bags, dump the Queen of Spades and stop moon shots, hold back the seven that blocks a whole suit, remember every card taken from the Cabo pile, and simulate the rest of the hand before every move. They never see your cards (see below).
 - **Clear turns.** The active player glows, your turn shows right above your hand ("Your turn: follow ♥ Hearts"), and a chime and vibration warn you at 5 seconds.
 - **Graceful rejoins.** If someone drops mid-hand, an AI plays their seat and hands it back when they reconnect. Leaving is permanent.
@@ -37,7 +42,7 @@ Taash night, online. Real-time multiplayer for the Indian card games we grew up 
 - **The AI (`server/ai/`) plays fair.** It only knows what a player at the table would: its own hand (and, in Bridge, the dummy), the cards played, the bids or auction, the trump, which suits each player has run out of, and what their plays suggest (a player who let a cheap trick go probably couldn't take it). Before each move it deals the unseen cards many ways that fit those facts, plays each deal to the end of the hand, and picks the move that scores best under that game's rules. With eight or fewer cards left it searches the endgame exactly. Equivalent cards (the K and Q when the A is gone) count as one choice, and ties go to the cheaper card.
   - Each game plugs in its own scoring and playing style (`server/ai/games/`): Spades values Nil, sets and the cost of bags; Hearts plays for the fewest points and watches for moon shots; Bridge bids with a natural system (`server/ai/bridge-bidding.js`) and uses what each call showed to place the hidden cards during play.
   - Bids work the same way. The last Judgement bidder, for example, plays out whether to let the opponents have the contract or outbid them.
-  - Teen Do Paanch uses the same search with three seats and a 30-card deck, and remembers which cards moved in its own pulls. It calls trump by playing its five cards out with each suit, and gives the card most likely to bring back a better one.
+  - Teen Do Paanch uses the same search with three seats and a 30-card deck, and remembers which cards moved in its own pulls. It calls trump by playing its five cards out with each suit; in a pull it draws blind and gives back its least useful card (low, not trump, ideally one that leaves it void in a suit).
   - Badam Satti has its own playouts: a player who passed can't hold any card that fitted at that moment, so deals that contradict a pass are never dealt. Cabo weighs every legal discard and draw, and calls only when sampled opponents' hands (weighted toward low cards the longer they've been shedding) are unlikely to tie or beat it.
   - Against simple rule-of-thumb players, the Badam Satti AI ends a four-player deal with 10 penalty points to their 15, and the Cabo AI averages 3 points a deal to their 19.
   - Against the previous version of the AI, on 600 seeded deals with teams swapped on each deal, the new one wins 55% of Judgement rounds and 56% of decided Dehla Pakad rounds. A card play takes 4–14 ms (median, depending on the game) and never much more than 120 ms.
@@ -63,7 +68,7 @@ npm test           # engine, AI and sign-in tests
 | `server/ai/` | The AI: shared Monte Carlo search and endgame solver (`core.js`), card play (`play.js`), card reading (`reading.js`), Bridge bidding, and one file of rules per game in `games/` |
 | `server/auth/` | Optional sign-in: email codes, Google, Microsoft, sessions, Cosmos DB storage |
 | `infra/` | Bicep for the sign-in resources (Cosmos DB, Communication Services Email) |
-| `public/` | The client: `index.html`, `css/main.css` (the design system), `js/art.js` (every picture: card deck, characters, icons, game marks, all drawn as SVG for the app), `js/client.js` (screens, lobby, connection), `js/table.js` (the table, boards, decisions, motion, results), `js/rules.js`, `js/account.js`, plus the app icon, manifest and service worker |
+| `public/` | The client: `index.html`, `css/main.css` (the design system), `js/art.js` (every picture: card deck, characters, icons, game marks, all drawn as SVG for the app), `js/i18n.js` (English and Hindi), `js/client.js` (screens, lobby, connection, sound), `js/table.js` (the table, boards, decisions, motion, results), `js/extras.js` (tips and tutorial, undo and suggestions, replays, stats and achievements), `js/rules.js`, `js/account.js`, `sounds/` (card sounds, CC0), plus the app icon, manifest and service worker |
 | `tests/` | Engine, AI and sign-in tests (`node --test`) |
 
 Deployed to Azure App Service by the workflow in `.github/workflows/`.
