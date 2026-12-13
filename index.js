@@ -57,9 +57,6 @@ const BIDDING_PAUSE_MS = 2000;
 const ROUND_PAUSE_MS = 12000;
 const TURN_SECONDS_OPTIONS = [15, 30, 60];
 const DEFAULT_TURN_SECONDS = 30;
-// How long AI players take over a move, as a multiple of their normal pace. Chosen
-// when the table is set up; practice tables default to relaxed.
-const AI_SPEEDS = { relaxed: 1.4, normal: 1, quick: 0.55 };
 const MIN_BIDDING_TURN_MS = 60000;
 
 const ALLOWED_REACTIONS = new Set(['laugh', 'cry', 'well_played', 'angry', 'waiting', 'fire']);
@@ -158,7 +155,6 @@ app.get('/api/rooms/:code', (req, res) => {
     totalRounds: game.totalRounds,
     targetScore: game.targetScore,
     turnSeconds: Math.round(turnMs(game) / 1000),
-    aiSpeed: game._aiSpeed,
   });
 });
 
@@ -269,7 +265,7 @@ function finishGame(game, outcome) {
 }
 
 function botDelay(game, actor) {
-  return baseBotDelay(game, actor) * aiPace(game);
+  return baseBotDelay(game, actor);
 }
 
 function baseBotDelay(game, actor) {
@@ -311,7 +307,6 @@ function createGameByType(roomId, gameType, options = {}) {
   // A practice table may have no time limit (0): nobody else is waiting on you.
   if (seconds === 0 && options.practice) game._turnMs = 0;
   else game._turnMs = (TURN_SECONDS_OPTIONS.includes(seconds) ? seconds : DEFAULT_TURN_SECONDS) * 1000;
-  game._aiSpeed = Object.prototype.hasOwnProperty.call(AI_SPEEDS, options.aiSpeed) ? options.aiSpeed : (options.practice ? 'relaxed' : 'normal');
   return game;
 }
 
@@ -320,7 +315,6 @@ function turnMs(game) {
 }
 
 const isUntimed = (game) => game._turnMs === 0;
-const aiPace = (game) => AI_SPEEDS[game._aiSpeed] || 1;
 
 function dealRoundForGame(game) {
   game._roundReady = new Set();
@@ -471,7 +465,6 @@ function publicState(game, seat) {
   const state = getEngine(game).getPublicState(game, seat);
   state.hostSeat = hostSeat(game);
   state.turnSeconds = Math.round(turnMs(game) / 1000);
-  state.aiSpeed = game._aiSpeed;
   state.canUndo = canUndo(game, seat);
   state.isPractice = Boolean(game._practice);
   state.readySeats = game._roundReady ? [...game._roundReady] : [];
@@ -653,7 +646,7 @@ function handleActionResult(game, result) {
       scheduleTurnTimer(game);
       broadcastState(game);
       scheduleBot(game);
-    }, game._aiSpeed === 'quick' ? 1800 : TRICK_PAUSE_MS);
+    }, TRICK_PAUSE_MS);
     return;
   }
 
@@ -766,7 +759,6 @@ function startRematch(game, swapPartners) {
     targetScore: game.targetScore,
     playerCount: game.players.length,
     turnSeconds: turnMs(game) / 1000,
-    aiSpeed: game._aiSpeed,
     practice: game._practice,
   });
   fresh._hostId = game._hostId;
@@ -803,11 +795,11 @@ io.on('connection', (socket) => {
 
   // ── Create Room ──────────────────────────────────────────────────────────
   // practice: AI players fill the other seats and the game starts straight away.
-  socket.on('createRoom', ({ playerName, gameType, totalRounds, targetScore, playerCount, avatar, turnSeconds, aiSpeed, practice } = {}, cb) => {
+  socket.on('createRoom', ({ playerName, gameType, totalRounds, targetScore, playerCount, avatar, turnSeconds, practice } = {}, cb) => {
     if (clients.has(socket.id)) vacateSeat(socket, { permanent: true });
     const roomId = makeRoomId();
     const selectedGameType = normalizeGameType(gameType);
-    const game   = createGameByType(roomId, selectedGameType, { totalRounds, targetScore, playerCount, turnSeconds, aiSpeed, practice: Boolean(practice) });
+    const game   = createGameByType(roomId, selectedGameType, { totalRounds, targetScore, playerCount, turnSeconds, practice: Boolean(practice) });
     rooms.set(roomId, game);
 
     const name   = sanitize(playerName) || 'Player';
@@ -866,10 +858,10 @@ io.on('connection', (socket) => {
   });
 
   // ── Start Simulation (all bots) ──────────────────────────────────────────
-  socket.on('startSimulation', ({ gameType, totalRounds, targetScore, playerCount, aiSpeed } = {}, cb) => {
+  socket.on('startSimulation', ({ gameType, totalRounds, targetScore, playerCount } = {}, cb) => {
     if (clients.has(socket.id)) vacateSeat(socket, { permanent: true });
     const newId = makeRoomId();
-    const game = createGameByType(newId, normalizeGameType(gameType), { totalRounds, targetScore, playerCount, aiSpeed });
+    const game = createGameByType(newId, normalizeGameType(gameType), { totalRounds, targetScore, playerCount });
     rooms.set(newId, game);
     for (let s = 0; s < game.players.length; s++) game.players[s] = makeBot(game, s);
     clients.set(socket.id, { roomId: newId, seat: null, name: 'Spectator', isSpectator: true });

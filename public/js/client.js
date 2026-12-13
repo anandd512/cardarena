@@ -670,7 +670,7 @@ byId('gameDetail').addEventListener('click', (e) => {
     startTutorial(selectedGame);
   }
   if (b.dataset.gd === 'demo') {
-    socket.emit('startSimulation', { gameType: selectedGame, ...lengthPayload(), aiSpeed: 'normal' }, (res) => {
+    socket.emit('startSimulation', { gameType: selectedGame, ...lengthPayload() }, (res) => {
       if (res.error) return showToast(res.error);
       enterRoom(res.roomId, null, true);
     });
@@ -680,12 +680,10 @@ byId('gameDetail').addEventListener('click', (e) => {
 // ═══════════════════════════════════════════════════════════ TABLE OPTIONS
 const selectedLength = {};
 const selectedPlayers = {};
-let selectedAiSpeed = null;
 let selectedTurnSeconds = null;
 
 const lengthValue = (g = selectedGame) => selectedLength[g] ?? MATCH_LENGTHS[g].def;
 const playersValue = (g = selectedGame) => selectedPlayers[g] ?? DEFAULT_PLAYERS[g] ?? 4;
-const aiSpeedValue = () => selectedAiSpeed || (mode === 'practice' ? 'relaxed' : 'normal');
 const timerOptions = () => (mode === 'practice' ? [[0, 'No limit'], [30, '30s'], [60, '60s']] : [[15, '15s'], [30, '30s'], [60, '60s']]);
 const turnSecondsValue = () => (selectedTurnSeconds !== null && timerOptions().some(([v]) => v === selectedTurnSeconds) ? selectedTurnSeconds : timerOptions()[mode === 'practice' ? 0 : 1][0]);
 
@@ -727,12 +725,6 @@ function renderSetup() {
   byId('lengthLabel').textContent = MATCH_LENGTHS[g].key === 'targetScore' ? 'Play to' : g === 'bridge' || g === 'badam' || g === 'teendopaanch' ? 'Deals' : 'Rounds';
   byId('lengthPicker').innerHTML = segmentedHTML(MATCH_LENGTHS[g].options, lengthValue());
   updateLengthHelp();
-  for (const b of $$('[data-value]', byId('aiSpeedPicker'))) {
-    const on = b.dataset.value === aiSpeedValue();
-    b.classList.toggle('selected', on);
-    b.setAttribute('aria-checked', String(on));
-  }
-  updateAiHelp();
   byId('timerPicker').innerHTML = segmentedHTML(timerOptions(), turnSecondsValue());
   byId('timerHelp').textContent = mode === 'practice' ? 'With no limit, the game waits for you.' : 'If time runs out, a sensible move is made for you.';
   byId('advanced').querySelector('summary').textContent = `Time per turn: ${turnSecondsValue() ? `${turnSecondsValue()}s` : 'no limit'}`;
@@ -754,14 +746,8 @@ function updateLengthHelp() {
   byId('lengthHelp').textContent = help[selectedGame];
 }
 
-function updateAiHelp() {
-  const text = { relaxed: 'AI players take a few seconds over each move, so you can follow along.', normal: 'AI players move at an everyday pace.', quick: 'AI players move briskly: for players who know the game.' };
-  byId('aiSpeedHelp').textContent = text[aiSpeedValue()];
-}
-
 segmented('playerPicker', (v) => { selectedPlayers[selectedGame] = Number(v); });
 segmented('lengthPicker', (v) => { selectedLength[selectedGame] = Number(v); updateLengthHelp(); });
-segmented('aiSpeedPicker', (v) => { selectedAiSpeed = v; updateAiHelp(); });
 segmented('timerPicker', (v) => {
   selectedTurnSeconds = Number(v);
   byId('advanced').querySelector('summary').textContent = `Time per turn: ${selectedTurnSeconds ? `${selectedTurnSeconds}s` : 'no limit'}`;
@@ -775,7 +761,6 @@ byId('btnCreate').addEventListener('click', () => {
     ...lengthPayload(),
     avatar: selectedAvatar,
     turnSeconds: turnSecondsValue(),
-    aiSpeed: aiSpeedValue(),
     practice: mode === 'practice',
   }, (res) => {
     if (res.error) return showToast(res.error);
@@ -785,7 +770,7 @@ byId('btnCreate').addEventListener('click', () => {
   else create();
 });
 
-/** A tutorial is a practice table (relaxed AI, no clock, shortest match) with the
+/** A tutorial is a practice table (no clock, shortest match) with the
  * coach on: every tip, and a suggested move on each of your turns. */
 function startTutorial(game) {
   selectedGame = game;
@@ -797,7 +782,6 @@ function startTutorial(game) {
     playerCount: DEFAULT_PLAYERS[game] || 4,
     avatar: selectedAvatar,
     turnSeconds: 0,
-    aiSpeed: 'relaxed',
     practice: true,
   }, (res) => {
     if (res.error) return showToast(res.error);

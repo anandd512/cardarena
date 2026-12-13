@@ -30,7 +30,7 @@ window.I18N = (function () {
     // ── Games & setup ──
     'Choose a game': 'खेल चुनें', 'How to play': 'कैसे खेलें', 'Watch a demo game': 'डेमो खेल देखें', 'Learn with a tutorial': 'ट्यूटोरियल से सीखें',
     'Players': 'खिलाड़ी', 'Match length': 'मैच की लंबाई', 'Rounds': 'राउंड', 'Deals': 'बाज़ियाँ', 'Play to': 'कितने अंक तक', 'AI players': 'AI खिलाड़ी',
-    'Relaxed': 'आराम से', 'Normal': 'सामान्य', 'Quick': 'तेज़', 'Short': 'छोटा', 'Standard': 'सामान्य', 'Long': 'लंबा', 'No limit': 'कोई सीमा नहीं',
+    'Short': 'छोटा', 'Standard': 'सामान्य', 'Long': 'लंबा', 'No limit': 'कोई सीमा नहीं',
     'Start practice': 'अभ्यास शुरू करें', 'Create table': 'टेबल बनाएँ', 'Start': 'शुरू', 'Time per turn': 'हर चाल का समय',
     '4 players, in pairs': '4 खिलाड़ी, जोड़ियों में', '2 to 6 players': '2 से 6 खिलाड़ी', '3 players': '3 खिलाड़ी', '4 players': '4 खिलाड़ी',
     'Easy': 'आसान', 'Medium': 'मध्यम', 'Advanced': 'कठिन',
