@@ -62,10 +62,10 @@
 
   function corner(rank, suit, colour, big = false) {
     const narrow = rank === '10';
-    const size = big ? (narrow ? 54 : 64) : (narrow ? 36 : 42);
+    const size = big ? (narrow ? 46 : 54) : (narrow ? 36 : 42);
     const label = `<text x="0" y="0" text-anchor="middle" font-family="${FONT}" font-weight="800" font-size="${size}" letter-spacing="${narrow ? -4 : 0}" fill="${colour}">${rank}</text>`;
     const one = big
-      ? `<g transform="translate(33 62)">${label}</g>${suitAt(suit, 33, 92, 34, false, colour)}`
+      ? `<g transform="translate(29 56)">${label}</g>${suitAt(suit, 29, 82, 29, false, colour)}`
       : `<g transform="translate(24 46)">${label}</g>${suitAt(suit, 24, 66, 24, false, colour)}`;
     return `${one}<g transform="rotate(180 100 140)">${one}</g>`;
   }
@@ -158,7 +158,7 @@
       if (c.rank === 'A') middle = aceFace(c.suit);
       else if (c.rank === 'K' || c.rank === 'Q' || c.rank === 'J') middle = courtFace(c.rank, c.suit);
       else middle = (PIPS[c.rank] || []).map(([x, y]) => suitAt(c.suit, x, y, 40, y > 140)).join('');
-      if (big) middle = `<g transform="translate(100 140) scale(0.74) translate(-100 -140)">${middle}</g>`;
+      if (big) middle = `<g transform="translate(100 140) scale(0.84) translate(-100 -140)">${middle}</g>`;
       inner = `${corner(c.rank, c.suit, colour, big)}${middle}`;
     }
     const svg = `<svg class="face" viewBox="0 0 ${W} ${H}" aria-hidden="true" focusable="false"><rect x="1.5" y="1.5" width="${W - 3}" height="${H - 3}" rx="14" fill="${FACE}" stroke="${EDGE}" stroke-width="3"/>${inner}</svg>`;

@@ -268,7 +268,7 @@
   <div class="tmain">
     <div class="play">
       <div class="stage" id="stage">
-        <div class="felt" id="felt"><div class="felt-center" id="feltCenter"></div></div>
+        <div class="felt" id="felt"><div class="felt-center" id="feltCenter"></div><div class="trump-plaque hidden" id="trumpPlaque" role="img"></div></div>
         <div class="seats" id="seats"></div>
         <div class="fly-layer" id="flyLayer" aria-hidden="true"></div>
         <div class="ptools hidden" id="ptools">
@@ -287,17 +287,13 @@
 
     <aside class="side" id="side" aria-label="Scores and moves">
       <div class="side-head">
-        <h2>Scores</h2>
+        <div><h2>Match</h2><p class="sb-goal" id="scoreGoal"></p></div>
         <button class="icon-btn side-close" id="btnSideClose" type="button" aria-label="Close" data-icon="close"></button>
       </div>
       <div class="scoreboard" id="scoreBoard"></div>
       <section class="side-block">
         <h3 id="roundTitle">Round</h3>
         <div id="roundInfo"></div>
-      </section>
-      <section class="side-block side-log">
-        <h3>Last moves</h3>
-        <ol class="move-log" id="moveLog"></ol>
       </section>
     </aside>
   </div>

@@ -55,7 +55,10 @@ window.I18N = (function () {
     'Round': 'राउंड', 'Deal': 'बाज़ी', 'Hand': 'हाथ', 'of': 'में से',
     'Spades': 'हुकुम', 'Hearts': 'पान', 'Diamonds': 'ईंट', 'Clubs': 'चिड़ी', 'Joker': 'जोकर',
     'Cabo!': 'काबो!', 'Deck': 'गड्डी', 'Face up': 'खुला पत्ता', 'Dealer': 'बाँटने वाला', 'Passed': 'पास किया', 'Choosing': 'चुन रहे हैं', 'Declarer': 'डिक्लेयरर', 'Dummy': 'डमी',
-    'Drew a card': 'पत्ता खींचा',
+    'Drew a card': 'पत्ता खींचा', 'Match': 'मैच', 'Trump': 'ट्रंप', 'trump': 'ट्रंप', 'Contract': 'कॉन्ट्रैक्ट', 'Auction': 'नीलामी',
+    'Being chosen': 'चुना जा रहा है', 'After the bids': 'बोली के बाद', 'Not set yet': 'अभी तय नहीं', 'Always': 'हमेशा', 'Broken': 'टूट चुका',
+    'Not broken': 'नहीं टूटा', 'Being called': 'चुना जा रहा है', 'Called by {name}': '{name} ने चुना', '{name} needs {n}': '{name} को {n} चाहिए',
+    '{suit} are trump': '{suit} ट्रंप है', 'Points': 'अंक',
     // ── Results ──
     'Next round': 'अगला राउंड', 'Next deal': 'अगली बाज़ी', 'Next hand': 'अगला हाथ', 'Dealing…': 'पत्ते बँट रहे हैं…', 'Round over': 'राउंड ख़त्म',
     'You won!': 'आप जीत गए!', "It's a draw": 'बराबरी', 'Play again': 'फिर खेलें', 'Play again, swap partners': 'फिर खेलें, साथी बदलकर', 'Back to home': 'होम पर जाएँ',

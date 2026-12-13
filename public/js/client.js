@@ -340,8 +340,9 @@ function loadSamples() {
   }
 }
 
-/** Plays a recording (a random take of `names`); false if none has loaded yet. */
-function sample(names, { vol = 1, when = 0 } = {}) {
+/** Plays a recording (a random take of `names`); false if none has loaded yet.
+ * `dur` cuts it short with a quick fade, so a long recording ends with its moment. */
+function sample(names, { vol = 1, when = 0, dur = 0 } = {}) {
   if (!audioCtx || audioCtx.state !== 'running') return false;
   const ready = [].concat(names).filter((n) => samples[n]);
   if (!ready.length) return false;
@@ -349,10 +350,18 @@ function sample(names, { vol = 1, when = 0 } = {}) {
   src.buffer = samples[ready[Math.floor(Math.random() * ready.length)]];
   src.playbackRate.value = 0.94 + Math.random() * 0.12;
   const gain = audioCtx.createGain();
-  gain.gain.value = vol;
+  const t0 = audioCtx.currentTime + when;
+  gain.gain.setValueAtTime(vol, t0);
   src.connect(gain);
   gain.connect(sfxGain);
-  src.start(audioCtx.currentTime + when);
+  if (dur) {
+    gain.gain.setValueAtTime(vol, t0 + Math.max(0, dur - 0.18));
+    gain.gain.linearRampToValueAtTime(0.0001, t0 + dur);
+    src.start(t0);
+    src.stop(t0 + dur + 0.02);
+  } else {
+    src.start(t0);
+  }
   return true;
 }
 
@@ -404,9 +413,12 @@ function playSfx(name) {
     case 'card': if (!sample(['play-1', 'play-2', 'play-3'], { vol: 1.1 })) { snap({ freq: 2400, vol: 0.55 }); snap({ when: 0.02, freq: 900, vol: 0.25, length: 0.06 }); } break;
     case 'cardOther': if (!sample(['slide-1', 'slide-2', 'slide-3'], { vol: 0.8 })) snap({ freq: 2100, vol: 0.4 }); break;
     case 'deal':
-      if (sample('shuffle', { vol: 0.9 })) for (let i = 0; i < 5; i++) sample(['slide-1', 'slide-2', 'slide-3'], { vol: 0.45, when: 0.75 + i * 0.11 });
+      // A short riffle, then a card landing every few cards of the deal; all over
+      // in about a second, with the deal itself.
+      if (sample('shuffle', { vol: 0.8, dur: 0.5 })) for (let i = 0; i < 6; i++) sample(['slide-1', 'slide-2', 'slide-3'], { vol: 0.35, when: 0.35 + i * 0.12, dur: 0.18 });
       else for (let i = 0; i < 8; i++) snap({ when: i * 0.07, freq: 2800 + (i % 3) * 300, vol: 0.28, length: 0.05 });
       break;
+    case 'reveal': tone({ freq: 587, vol: 0.07, duration: 0.18 }); tone({ freq: 880, vol: 0.06, when: 0.1, duration: 0.35 }); break;
     case 'collect': if (!sample('collect', { vol: 0.75 })) snap({ freq: 1500, q: 0.6, vol: 0.35, length: 0.16 }); break;
     case 'fan': if (!sample('fan', { vol: 0.7 })) snap({ freq: 3000, vol: 0.2, length: 0.12 }); break;
     case 'click': snap({ freq: 3600, vol: 0.18, length: 0.03 }); break;

@@ -3,7 +3,7 @@
 // Makes CardArena installable and lets the home screen open without a connection.
 // Network first, always: a deploy is picked up on the next load. Live game traffic
 // (Socket.IO) and the account API are never touched.
-const CACHE = 'cardarena-shell-v3';
+const CACHE = 'cardarena-shell-v4';
 const SHELL = ['/', '/css/main.css', '/js/art.js', '/js/rules.js', '/js/i18n.js', '/js/client.js', '/js/table.js', '/js/extras.js', '/js/account.js', '/sounds/play-1.wav', '/sounds/slide-1.wav', '/sounds/shuffle.wav', '/icon.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {

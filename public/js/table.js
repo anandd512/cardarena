@@ -18,7 +18,6 @@ let lastGiveRect = null;      // ...and the card you gave
 let warnedDeadline = null;
 let lastMyPlay = null;        // { id, rect } of the card you just played, for its flight
 let autoPassKey = null;
-const moveLog = [];
 let prevCenterIds = new Set();
 let collectTimer = null;
 
@@ -40,12 +39,10 @@ function resetTable() {
   pullPick = null;
   bridgeLevel = null;
   lastMyPlay = null;
-  moveLog.length = 0;
   prevCenterIds = new Set();
   clearTimeout(collectTimer);
   byId('seats').innerHTML = '';
   byId('feltCenter').innerHTML = '';
-  byId('moveLog').innerHTML = '';
   byId('hand').dataset.sig = '';
 }
 
@@ -133,6 +130,7 @@ function renderTable(state, { force = false } = {}) {
   renderSeats(state);
   renderCenter(state, force);
   renderDummy(state);
+  renderTrump(state);
   renderHand(state, force);
   renderTurnHint(state);
   renderPanel(state, force);
@@ -156,7 +154,8 @@ function renderTopBar(state) {
   } else {
     const s = teamScores(state);
     const us = myTeam();
-    pill = `<span class="us">${s[us]}</span><span class="muted">–</span><span class="them">${s[1 - us]}</span>`;
+    const unit = ['judgement', 'dehla'].includes(state.gameType) ? t('Rounds') : t('Points');
+    pill = `<small>${unit}</small><span class="us">${s[us]}</span><span class="muted">–</span><span class="them">${s[1 - us]}</span>`;
   }
   byId('btnScores').innerHTML = pill;
 }
@@ -168,12 +167,16 @@ function seatMeta(state, s) {
   const bid = state.bids ? state.bids[s] : null;
   const hasBid = bid !== null && bid !== undefined;
   const playing = !['bidding', 'passing', 'trump_selection'].includes(state.phase);
-  const count = (state.handCounts || [])[s] || 0;
   switch (state.gameType) {
     case 'judgement':
+      // Bids set the pairs' targets (shown in the scores); once play starts, tricks count.
+      if (!playing && hasBid) chips.push(`<span class="chip bid">Bid ${bid}</span>`);
+      else if (playing) chips.push(`<span class="chip">${plural(tricks, 'trick')}</span>`);
+      break;
     case 'spades':
-      if (hasBid) chips.push(`<span class="chip bid">Bid ${bidText(state, bid)}</span>`);
-      if (playing) chips.push(`<span class="chip">${plural(tricks, 'trick')}</span>`);
+      // Each player's own bid matters in Spades: show tricks against it.
+      if (playing && hasBid) chips.push(`<span class="chip bid${bid !== 0 && tricks >= bid ? ' made' : ''}">${bid === 0 ? `Nil · ${tricks}` : `${tricks} of ${bid}`}</span>`);
+      else if (hasBid) chips.push(`<span class="chip bid">Bid ${bidText(state, bid)}</span>`);
       break;
     case 'dehla':
       if (playing) chips.push(`<span class="chip">${plural(tricks, 'trick')}</span>`);
@@ -209,7 +212,6 @@ function seatMeta(state, s) {
     }
     default: break;
   }
-  if (BOARD_GAMES.has(state.gameType) && s !== mySeat) chips.push(`<span class="chip">${plural(count, 'card')}</span>`);
   return chips.join('');
 }
 
@@ -233,28 +235,25 @@ function renderSeats(state) {
     const name = mine ? 'You' : (p ? p.name : 'Open seat');
     const dealer = state.dealerSeat === s && ['bridge', 'judgement', 'spades', 'hearts', 'teendopaanch', 'cabo', 'badam'].includes(state.gameType);
     const trumpMark = state.gameType === 'teendopaanch' && state.trumpSuit && s === state.trumpCallerSeat;
-    // The bottom seat's cards are the hand shown below the table, so it gets no fan.
-    const bottom = seatAngle(s, n).r === 0;
-    const showFan = !bottom && !(state.gameType === 'bridge' && s === state.dummySeat);
-    const count = (state.handCounts || [])[s] || 0;
-    const fan = showFan && count && !BOARD_GAMES.has(state.gameType)
-      ? `<div class="seat-fan">${'<i></i>'.repeat(Math.min(count, 6))}<b>${count}</b></div>` : '';
     const known = state.gameType === 'cabo' && !mine ? ((state.knownHeld || [])[s] || []) : [];
     const knownHTML = known.length ? `<div class="seat-known" title="Cards everyone saw them take">${known.map((id) => miniCardHTML(cardFromId(id), 'mini-xs')).join('')}</div>` : '';
     const target = targetRingHTML(state, s);
-    const sig = `${name}|${p && p.avatar}|${p && p.isBot}|${seatMeta(state, s)}|${fan}|${knownHTML}|${dealer}|${trumpMark}|${target}`;
+    // Badam and Cabo: how many cards each player holds, as a badge on the avatar.
+    const count = (state.handCounts || [])[s] || 0;
+    const countHTML = BOARD_GAMES.has(state.gameType) && !mine ? `<span class="seat-count" title="${plural(count, 'card')}"><i aria-hidden="true"></i>${count}</span>` : '';
+    const sig = `${countHTML}|${name}|${p && p.avatar}|${p && p.isBot}|${seatMeta(state, s)}|${knownHTML}|${dealer}|${trumpMark}|${target}`;
     if (el.dataset.sig !== sig) {
       el.dataset.sig = sig;
       el.innerHTML = `
         <button type="button" class="seat-av" data-react="${s}" ${mine ? 'disabled' : ''} aria-label="${escapeHTML(name)}${mine ? '' : ': send a reaction'}">
           ${target}
           <svg class="seat-ring" viewBox="0 0 76 76" aria-hidden="true"><circle class="track" cx="38" cy="38" r="34"/><circle class="bar" cx="38" cy="38" r="34" stroke-dasharray="${ring}" stroke-dashoffset="0"/></svg>
-          ${avatarHTML(p ? p.avatar : 'strategist')}
+          ${avatarHTML(p ? p.avatar : 'strategist')}${countHTML}
           ${trumpMark ? `<span class="seat-mark trump" title="Called trump">${Art.pip(state.trumpSuit, '13px')}</span>` : dealer ? '<span class="seat-mark" title="Dealer">D</span>' : ''}
         </button>
         <div class="seat-name">${p && p.isBot ? Art.icon('bot') : ''}<span>${escapeHTML(name)}</span></div>
         <div class="seat-meta">${seatMeta(state, s)}</div>
-        ${knownHTML}${fan}`;
+        ${knownHTML}`;
     }
     el.classList.toggle('me', mine);
     el.classList.toggle('team-us', !solo && s % 2 === myTeam());
@@ -318,40 +317,82 @@ function showBubble(seat, html, ms = 2400) {
   }, ms);
 }
 
+/** Moves aren't listed on screen (the table shows them as they happen); a short
+ * version is read out to screen-reader users. */
 function addLog(state, seat, html, plain) {
-  moveLog.unshift({ av: seat === null ? null : avatarOf(state, seat), html, id: Date.now() + Math.random() });
-  if (moveLog.length > 40) moveLog.length = 40;
-  renderLog(true);
   if (plain) announce(plain);
 }
 
-function renderLog(fresh = false) {
-  byId('moveLog').innerHTML = moveLog.slice(0, 14).map((m, i) => `<li class="${fresh && i === 0 ? 'new' : ''}">${m.av ? avatarHTML(m.av) : ''}<span>${m.html}</span></li>`).join('')
-    || '<li class="muted">Moves will appear here.</li>';
-}
-
-// ─── The middle of the table ────────────────────────────────────────────────
-function centerLabel(state) {
+// ─── Trump: a card on the felt ──────────────────────────────────────────────
+/** What the trump card on the felt shows: a suit (or a Bridge contract), a label,
+ * and a short note. `pending` while trump isn't known yet. */
+function trumpInfo(state) {
+  const by = (s) => (s === null || s === undefined ? '' : t('Called by {name}', { name: s === mySeat ? t('you') : seatName(state, s) }));
   switch (state.gameType) {
     case 'judgement':
-      if (state.trumpSuit) return `${suitHTML(state.trumpSuit)} trump · ${escapeHTML(teamName(state, state.contractTeam))} need ${state.contractTarget}`;
-      return state.phase === 'trump_selection' ? 'Choosing trump' : 'Bidding';
+      if (state.trumpSuit) return { suit: state.trumpSuit, label: t('Trump'), note: by(state.trumpChooserSeat) };
+      return { pending: true, label: t('Trump'), note: state.phase === 'trump_selection' ? t('Being chosen') : t('After the bids') };
     case 'dehla':
-      if (state.trumpSuit) return `${suitHTML(state.trumpSuit)} trump`;
-      if (state.potentialTrumpSuit) return `${suitHTML(state.potentialTrumpSuit)} may become trump`;
-      return 'No trump yet';
-    case 'spades': return `${suitHTML('spades')} trump${state.spadesBroken ? ' · broken' : ''}`;
-    case 'hearts':
-      if (state.phase === 'passing') return state.passDirection === 'hold' ? 'No passing' : `Pass three ${PASS_WORDS[state.passDirection] || ''}`;
-      return `${suitHTML('hearts')} ${state.heartsBroken ? 'broken' : 'not broken'}`;
-    case 'bridge':
-      if (state.contract) return `${contractHTML(state.contract)} by ${escapeHTML(seatName(state, state.contract.declarer))} · needs ${state.contract.level + 6}`;
-      return 'Auction';
+      if (state.trumpSuit) return { suit: state.trumpSuit, label: t('Trump') };
+      return { pending: true, label: t('Trump'), note: t('Not set yet') };
+    case 'spades': return { suit: 'spades', label: t('Trump'), note: state.spadesBroken ? t('Broken') : t('Always') };
+    case 'hearts': return { suit: 'hearts', label: t('Hearts'), note: state.heartsBroken ? t('Broken') : t('Not broken'), muted: !state.heartsBroken };
+    case 'bridge': {
+      const c = state.contract;
+      if (c && state.phase !== 'bidding') return { suit: STRAIN_SUIT[c.strain], text: `${c.level}${c.strain === 'N' ? 'NT' : ''}`, label: t('Contract'), note: t('{name} needs {n}', { name: seatName(state, c.declarer), n: c.level + 6 }) };
+      return { pending: true, label: t('Contract'), note: t('Auction') };
+    }
     case 'teendopaanch':
-      if (state.trumpSuit) return `${suitHTML(state.trumpSuit)} trump`;
-      return 'Calling trump';
-    default: return '';
+      if (state.trumpSuit) return { suit: state.trumpSuit, label: t('Trump'), note: by(state.trumpCallerSeat) };
+      return { pending: true, label: t('Trump'), note: t('Being called') };
+    default: return null;
   }
+}
+
+/** A suit symbol in its printed colour, for light backgrounds. */
+const inkPip = (suit, size) => `<span style="color:${Art.suitColour(suit)};display:inline-flex">${Art.pip(suit, size)}</span>`;
+
+function renderTrump(state) {
+  const el = byId('trumpPlaque');
+  const info = trumpInfo(state);
+  if (!info || state.phase === 'waiting') {
+    el.classList.add('hidden');
+    el.dataset.sig = '';
+    return;
+  }
+  const sig = JSON.stringify(info);
+  el.classList.remove('hidden');
+  if (el.dataset.sig === sig) return;
+  el.dataset.sig = sig;
+  const face = info.pending ? '<span class="tp-q">?</span>'
+    : `${info.text ? `<span class="tp-level">${info.text}</span>` : ''}${info.suit ? inkPip(info.suit, info.text ? '26px' : '38px') : ''}`;
+  el.className = `trump-plaque${info.pending ? ' pending' : ''}${info.muted ? ' muted' : ''}`;
+  el.innerHTML = `<span class="tp-card" aria-hidden="true">${face}</span><span class="tp-text"><strong>${info.label}</strong>${info.note ? `<span>${escapeHTML(info.note)}</span>` : ''}</span>`;
+  el.setAttribute('aria-label', `${info.label}: ${info.pending ? info.note : (info.text || '') + (info.suit ? SUIT_NAMES[info.suit] : ' no trump')}`);
+}
+
+/** The moment trump is decided: a large card in the middle of the felt, briefly. */
+function revealTrump(state, info) {
+  if (currentScreen !== 'table') return;
+  const felt = byId('felt');
+  const old = felt.querySelector('.trump-reveal');
+  if (old) old.remove();
+  const el = document.createElement('div');
+  el.className = 'trump-reveal';
+  const suitName = info.suit ? t(SUIT_NAMES[info.suit]) : '';
+  const headline = state.gameType === 'bridge'
+    ? `${info.text}${info.suit ? ` ${suitName}` : ''}`
+    : t('{suit} are trump', { suit: suitName });
+  el.innerHTML = `<span class="tr-card">${info.text ? `<span class="tp-level">${info.text}</span>` : ''}${info.suit ? inkPip(info.suit, info.text ? '40px' : '64px') : ''}</span>
+    <strong>${escapeHTML(headline)}</strong>${info.note ? `<span>${escapeHTML(info.note)}</span>` : ''}`;
+  felt.appendChild(el);
+  playSfx('reveal');
+  setTimeout(() => el.classList.add('out'), 2200);
+  setTimeout(() => el.remove(), 2700);
+  const plaque = byId('trumpPlaque');
+  plaque.classList.remove('pop');
+  void plaque.offsetWidth;
+  plaque.classList.add('pop');
 }
 
 function renderCenter(state, force) {
@@ -360,17 +401,16 @@ function renderCenter(state, force) {
   if (state.gameType === 'cabo') return renderCabo(state, center, force);
   const trick = state.currentTrick || [];
   const winner = state.phase === 'trick_pause' ? state.lastTrickWinner : null;
-  const sig = `${trick.map((t) => `${t.seat}:${cid(t.card)}`).join(',')}|${winner}|${centerLabel(state)}|${force}`;
+  const sig = `${trick.map((t) => `${t.seat}:${cid(t.card)}`).join(',')}|${winner}|${force}`;
   if (center.dataset.sig === sig) return;
   center.dataset.sig = sig;
   clearTimeout(collectTimer);
-  const label = centerLabel(state);
   const cards = trick.filter((t) => t.card && !t.card.hidden).map((t) => {
     const pos = trickPos(t.seat, state);
     const rot = ((t.seat * 7) % 11) - 5;
     return `<div class="card tcard${winner === t.seat ? ' winner' : ''}" data-id="${cid(t.card)}" data-from="${t.seat}" style="left:${pos.x}%;top:${pos.y}%;--rot:${rot}deg" role="img" aria-label="${escapeHTML(seatName(state, t.seat))}: ${escapeHTML(cardName(t.card))}">${Art.card(t.card, true)}</div>`;
   }).join('');
-  center.innerHTML = `${label ? `<div class="center-label corner">${label}</div>` : ''}${cards}`;
+  center.innerHTML = cards;
   animateNewCards(center, (el) => Number(el.dataset.from));
   if (winner !== null && winner !== undefined) {
     // Sweep the trick to whoever won it.
@@ -1140,26 +1180,32 @@ function renderSide(state) {
       <span class="sb-score">${scores[s]}</span></div>`).join('');
   } else {
     const scores = teamScores(state);
+    // Judgement is won by the first pair to a number of rounds: show those as pips.
+    const clinch = state.gameType === 'judgement' ? state.maxRoundWinsToClinch || Math.floor(state.totalRounds / 2) + 1 : 0;
+    const pips = (n) => (clinch && clinch <= 8 ? `<span class="sb-pips" aria-hidden="true">${Array.from({ length: clinch }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>` : '');
     html = [myTeam(), 1 - myTeam()].map((t) => `<div class="sb-row ${t === myTeam() ? 'us' : 'them'}">
       <span class="sb-avs">${avatarHTML(avatarOf(state, t))}${avatarHTML(avatarOf(state, t + 2))}</span>
-      <span class="sb-name">${escapeHTML(teamName(state, t))}</span><span class="sb-score">${scores[t]}</span></div>`).join('');
+      <span class="sb-name">${escapeHTML(teamName(state, t))}${pips(scores[t])}</span><span class="sb-score">${scores[t]}</span></div>`).join('');
   }
   const goals = {
-    judgement: `Rounds won · first to ${state.maxRoundWinsToClinch || Math.floor(state.totalRounds / 2) + 1} takes the match`,
-    dehla: `Rounds won · most after ${plural(state.totalRounds, 'round')} wins`,
+    judgement: `Rounds won · first to ${state.maxRoundWinsToClinch || Math.floor(state.totalRounds / 2) + 1} wins`,
+    dehla: `Rounds won · most after ${state.totalRounds} rounds wins`,
     spades: `Points · first to ${state.targetScore} wins`,
-    bridge: `Points · most after ${plural(state.totalRounds, 'deal')} wins`,
+    bridge: `Points · most after ${state.totalRounds} deals wins`,
     hearts: `Points · lowest wins when someone reaches ${state.targetScore}`,
     cabo: `Points · lowest wins when someone reaches ${state.targetScore}`,
-    badam: `Penalty points · lowest after ${plural(state.totalRounds, 'deal')} wins`,
-    teendopaanch: `Tricks over target · highest after ${plural(state.totalRounds, 'deal')} wins`,
+    badam: `Penalty points · lowest after ${state.totalRounds} deals wins`,
+    teendopaanch: `Tricks over target · highest after ${state.totalRounds} deals wins`,
   };
-  byId('scoreBoard').innerHTML = `${html}<p class="sb-goal">${goals[state.gameType] || ''}</p>`;
+  byId('scoreGoal').textContent = goals[state.gameType] || '';
+  byId('scoreBoard').innerHTML = html;
 
   // This round
-  byId('roundTitle').textContent = roundLabel(state);
+  const tr = trumpInfo(state);
+  const trumpTag = tr && !tr.pending && tr.suit && state.gameType !== 'hearts'
+    ? `<span class="rt-trump">${tr.text ? `${tr.text} ` : ''}${inkPip(tr.suit, '14px')} ${state.gameType === 'bridge' ? '' : t('trump')}</span>` : '';
+  byId('roundTitle').innerHTML = `<span>${escapeHTML(roundLabel(state))}</span>${trumpTag}`;
   byId('roundInfo').innerHTML = roundInfoHTML(state);
-  if (!moveLog.length) renderLog();
 }
 
 function roundInfoHTML(state) {
@@ -1369,6 +1415,12 @@ function handleTransitions(prev, next) {
         addLog(next, p.from, `<b>${escapeHTML(seatName(next, p.from))}</b> pulls a card from ${escapeHTML(seatName(next, p.to))} and gives one back`);
       }
     }
+  }
+
+  if (!newRound && !['spades', 'hearts'].includes(next.gameType)) {
+    const was = trumpInfo(prev);
+    const now = trumpInfo(next);
+    if (now && !now.pending && (!was || was.pending)) revealTrump(next, now);
   }
 
   if (prev.phase !== 'round_end' && next.phase === 'round_end') playSfx('roundOver');
