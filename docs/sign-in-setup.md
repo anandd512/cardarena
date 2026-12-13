@@ -36,13 +36,13 @@ To try Google or Microsoft locally, set their four variables (see `.env.example`
 
 ## Deploying to Azure
 
-All of these commands use Azure CLI 2.50 or later, run from the repo root. They target the existing web app, `cardgames-app-2026`.
+All of these commands use Azure CLI 2.50 or later, run from the repo root. They target the existing web app, `cardarena`.
 
 ### 1. Provision storage and email
 
 ```bash
-RG=$(az webapp show --name cardgames-app-2026 --query resourceGroup -o tsv)
-LOC=$(az webapp show --name cardgames-app-2026 --query location -o tsv)
+RG=$(az webapp show --name cardarena --query resourceGroup -o tsv)
+LOC=$(az webapp show --name cardarena --query location -o tsv)
 PREFIX=cardarena<yourinitials>      # lowercase letters and digits; the Cosmos name must be globally unique
 
 az deployment group create --resource-group "$RG" --name main \
@@ -66,9 +66,9 @@ ACS=$(az communication list-key --name $PREFIX-acs --resource-group "$RG" \
   --query primaryConnectionString -o tsv)
 SENDER=$(az deployment group show --resource-group "$RG" --name main \
   --query properties.outputs.senderAddress.value -o tsv)
-HOST=$(az webapp show --name cardgames-app-2026 --resource-group "$RG" --query defaultHostName -o tsv)
+HOST=$(az webapp show --name cardarena --resource-group "$RG" --query defaultHostName -o tsv)
 
-az webapp config appsettings set --name cardgames-app-2026 --resource-group "$RG" --settings \
+az webapp config appsettings set --name cardarena --resource-group "$RG" --settings \
   COSMOS_CONNECTION_STRING="$COSMOS" \
   ACS_CONNECTION_STRING="$ACS" \
   ACS_SENDER_ADDRESS="$SENDER" \
@@ -95,7 +95,7 @@ Email sign-in now works. Any setting change restarts the app, which ends games i
 4. Store the client ID and secret on the web app:
 
    ```bash
-   az webapp config appsettings set --name cardgames-app-2026 --resource-group "$RG" --settings \
+   az webapp config appsettings set --name cardarena --resource-group "$RG" --settings \
      GOOGLE_CLIENT_ID="<client id>" GOOGLE_CLIENT_SECRET="<client secret>"
    ```
 
@@ -112,7 +112,7 @@ Register the app in a tenant you control, such as the default directory of a per
 4. Store the application (client) ID and secret on the web app:
 
    ```bash
-   az webapp config appsettings set --name cardgames-app-2026 --resource-group "$RG" --settings \
+   az webapp config appsettings set --name cardarena --resource-group "$RG" --settings \
      MICROSOFT_CLIENT_ID="<application id>" MICROSOFT_CLIENT_SECRET="<secret value>"
    ```
 
@@ -142,7 +142,7 @@ Check Microsoft's [service limits page](https://learn.microsoft.com/azure/commun
 | `ACS_CONNECTION_STRING`, `ACS_SENDER_ADDRESS` | email codes | |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google | |
 | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | Microsoft | |
-| `PUBLIC_BASE_URL` | Google, Microsoft | Origin used to build OAuth redirect URIs, e.g. `https://cardgames-app-2026-….azurewebsites.net`. Without it, the URI is built from the request's host, so set it when a custom domain is added. |
+| `PUBLIC_BASE_URL` | Google, Microsoft | Origin used to build OAuth redirect URIs, e.g. `https://cardarena.azurewebsites.net`. Without it, the URI is built from the request's host, so set it when a custom domain is added. |
 
 In production (App Service sets `WEBSITE_SITE_NAME`), sign-in turns on only once `AUTH_SIGNING_KEY` and `COSMOS_CONNECTION_STRING` are both set. Until then the site runs guest-only, as it did before.
 

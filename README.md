@@ -2,7 +2,7 @@
 
 CardArena is real-time multiplayer for the Indian card games we grew up on, **Judgement**, **Dehla Pakad**, **Badam Satti** and **Teen Do Paanch**, plus **Cabo** and the classics: **Spades**, **Hearts** and **Bridge**. Start a table, drop the link in the group chat, and you're playing within a minute.
 
-**Play now:** [CardArena on Azure](https://cardgames-app-2026-cefpbchdg8c3hrdr.centralindia-01.azurewebsites.net/) · **The story:** [ananddeshpande.in/projects/taash-table](https://ananddeshpande.in/projects/taash-table/)
+**Play now:** [cardarena.azurewebsites.net](https://cardarena.azurewebsites.net/) · **The story:** [ananddeshpande.in/projects/taash-table](https://ananddeshpande.in/projects/taash-table/)
 
 ![A game of Judgement in progress: four players around the table, three cards in the current trick, and the live scoreboard](docs/screenshots/table.jpg)
 
