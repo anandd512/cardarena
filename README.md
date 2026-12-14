@@ -32,10 +32,10 @@ CardArena is real-time multiplayer for the Indian card games we grew up on, **Ju
 - **AI players worth playing against.** They count cards, read bids and the auction, notice who can't follow or didn't take a cheap trick, keep high cards for later instead of wasting them, cover a partner's Nil and dodge bags, dump the Queen of Spades and stop moon shots, hold back the seven that blocks a whole suit, remember every card taken from the Cabo pile, and simulate the rest of the hand before every move. They never see your cards (see below).
 - **Clear turns.** The active player glows, your turn shows right above your hand ("Your turn: follow ♥ Hearts"), and a chime and vibration warn you at 5 seconds.
 - **Graceful rejoins.** If someone drops mid-hand, an AI plays their seat and hands it back when they reconnect. Leaving is permanent.
-- **Optional sign-in, no passwords.** An emailed one-time code, Google or Microsoft keeps your name, avatar, record and recent matches across devices.
+- **Optional sign-in, no passwords.** An emailed one-time code or a Microsoft account keeps your name, avatar, record and recent matches across devices.
 - **Friends and a friends-only leaderboard.** Add people by friend code, a shared friend link, or from "Played with recently". Friendships are mutual (a request must be accepted), and only friends see each other's records: there are no public rankings.
 - **Invite friends straight to your table.** The table lobby shows which friends are online and what they're doing; an invite pops up on their screen and one tap seats them. Friends setting up a table can be joined from the Friends screen.
-- **Designed from scratch.** A guided start (home, choose a game, table options), seats placed around the table for 2 to 6 players, playable cards that lift and glow, decisions docked above your hand, moves announced at each player's seat and in a "Last moves" list, and an original card deck and cast of characters drawn for the app.
+- **Designed from scratch.** A guided start (home, choose a game, table options), seats placed around the table for 2 to 6 players, playable cards that lift and glow, decisions docked above your hand, moves announced at each player's seat, and an original card deck and cast of characters drawn for the app.
 - **Made for phones too.** One layout that adapts from desktop to phone, tap to lift and tap again to play, and it installs to your home screen.
 - Reactions you can aim at a player, quick-chat phrases, table colours and card backs.
 
@@ -70,7 +70,7 @@ npm test           # engine, AI and sign-in tests
 | `index.js` | Express + Socket.IO server: tables, seats, hosts, invite links, turn timers, bots, rematches, reconnects |
 | `server/` | Game engines (`judgement.js`, `dehla.js`, `spades.js`, `hearts.js`, `bridge.js`, `badam.js`, `cabo.js`, `teendopaanch.js`), the deck, and `bot.js`, the AI seats' interface |
 | `server/ai/` | The AI: shared Monte Carlo search and endgame solver (`core.js`), card play (`play.js`), card reading (`reading.js`), Bridge bidding, and one file of rules per game in `games/` |
-| `server/auth/` | Optional sign-in: email codes, Google, Microsoft, sessions, Cosmos DB storage |
+| `server/auth/` | Optional sign-in: email codes, Microsoft (Google is supported in code but switched off), sessions, Cosmos DB storage |
 | `infra/` | Bicep for the sign-in resources (Cosmos DB, Communication Services Email) |
 | `public/` | The client: `index.html`, `css/main.css` (the design system), `js/art.js` (every picture: card deck, characters, icons, game marks, all drawn as SVG for the app), `js/i18n.js` (English and Hindi), `js/client.js` (screens, lobby, connection, sound), `js/table.js` (the table, boards, decisions, motion, results), `js/extras.js` (tips and tutorial, undo and suggestions, replays, stats and achievements), `js/rules.js`, `js/account.js`, `sounds/` (card sounds, CC0), plus the app icon, manifest and service worker |
 | `tests/` | Engine, AI and sign-in tests (`node --test`) |
