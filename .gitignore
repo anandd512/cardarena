@@ -3,3 +3,6 @@ npm-debug.log*
 .env
 .env.*
 !.env.example
+
+# Claude Code: personal settings stay local
+**/.claude/settings.local.json
